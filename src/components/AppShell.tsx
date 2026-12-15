@@ -74,15 +74,21 @@ export function AppShell({ children }: { children: ReactNode }) {
           </Link>
         </div>
 
-        {/* Mobile bottom-style top scroll nav */}
-        <nav className="flex md:hidden items-center justify-around border-t border-border px-1 py-1.5 bg-card">
+      </header>
+
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-6 pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-6">{children}</main>
+
+        <nav
+          aria-label="Mobilní navigace"
+          className="fixed inset-x-0 bottom-0 z-40 flex md:hidden items-center justify-around border-t border-border px-1 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] bg-card"
+        >
           {NAV_ITEMS.map(({ to, label, icon: Icon }) => {
             const active = to === "/" ? pathname === "/" : pathname.startsWith(to);
             return (
               <Link
                 key={to}
                 to={to}
-                className={`flex flex-col items-center gap-0.5 rounded-md px-2 py-1 text-[11px] font-medium ${
+                className={`flex min-h-12 flex-1 flex-col items-center justify-center gap-0.5 rounded-md px-2 py-1 text-[11px] font-medium ${
                   active ? "text-primary" : "text-muted-foreground"
                 }`}
               >
@@ -92,9 +98,6 @@ export function AppShell({ children }: { children: ReactNode }) {
             );
           })}
         </nav>
-      </header>
-
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">{children}</main>
     </div>
   );
 }
