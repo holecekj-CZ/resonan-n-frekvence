@@ -60,10 +60,11 @@ import {
   Tooltip,
 } from "recharts";
 import { toast } from "sonner";
+import { BreathingPacer, PacerTypeControl, type PacerType } from "@/components/BreathingPacer";
 
 export const Route = createFileRoute("/measure")({
-  validateSearch: (search: Record<string, unknown>): { protocolId?: string; repeatEpochBpm?: number } => {
-    const out: { protocolId?: string; repeatEpochBpm?: number } = {};
+  validateSearch: (search: Record<string, unknown>): { protocolId?: string; repeatEpochBpm?: number; pacerType?: string } => {
+    const out: { protocolId?: string; repeatEpochBpm?: number; pacerType?: string } = {};
     if (typeof search["protocolId"] === "string" && search["protocolId"].length > 0) {
       out.protocolId = search["protocolId"];
     }
@@ -73,6 +74,7 @@ export const Route = createFileRoute("/measure")({
       const parsed = Number(search["repeatEpochBpm"]);
       if (Number.isFinite(parsed)) out.repeatEpochBpm = parsed;
     }
+    if (typeof search["pacerType"] === "string") out.pacerType = search["pacerType"];
     return out;
   },
   head: () => ({
@@ -102,6 +104,7 @@ interface ActiveRunDisplay {
   breathingPhase: BreathingPhase;
   phaseRemainingSec: number;
   circleLevel: number;
+  phaseProgress: number;
   epochRemainingSec: number;
   totalRemainingSec: number;
   recordedRRCount: number;
@@ -110,6 +113,10 @@ interface ActiveRunDisplay {
 function MeasurePage() {
   const navigate = useNavigate();
   const search = Route.useSearch();
+  const pacerType: PacerType = search.pacerType === "curve" ? "curve" : "circle";
+  const changePacerType = (value: PacerType) => {
+    void navigate({ to: "/measure", search: { ...search, pacerType: value }, replace: true, resetScroll: false });
+  };
   const {
     connectionState,
     deviceId,
@@ -142,6 +149,7 @@ function MeasurePage() {
     breathingPhase: "inhale",
     phaseRemainingSec: 0,
     circleLevel: 0,
+    phaseProgress: 0,
     epochRemainingSec: 0,
     totalRemainingSec: 0,
     recordedRRCount: 0,
@@ -367,6 +375,7 @@ function MeasurePage() {
           breathingPhase: "rest",
           phaseRemainingSec: restRem,
           circleLevel: 0.35,
+          phaseProgress: 0,
           epochRemainingSec: restRem,
           totalRemainingSec: restRem + futureSec,
           recordedRRCount: sess.rrIntervals.length,
@@ -444,6 +453,7 @@ function MeasurePage() {
         breathingPhase: pacerState.phase,
         phaseRemainingSec: pacerState.phaseRemainingSeconds,
         circleLevel: pacerState.circleLevel,
+        phaseProgress: pacerState.phaseProgress,
         epochRemainingSec: epochRem,
         totalRemainingSec: epochRem + recoveryThis + futureSec,
         recordedRRCount: sess.rrIntervals.length,
@@ -699,6 +709,8 @@ function MeasurePage() {
                 </div>
               )}
 
+              <PacerTypeControl value={pacerType} onChange={changePacerType} />
+
               <div className="grid grid-cols-3 gap-2 pt-1 text-xs">
                 <label className="flex items-center gap-1.5">
                   <Switch
@@ -765,7 +777,13 @@ function MeasurePage() {
 
   const curSession = sessionRef.current;
   const curEpochConfig = curSession?.protocolSnapshot.epochs[display.epochIndex];
-  const circlePx = Math.round(128 + display.circleLevel * 96);
+  const currentPlan = computeCyclePlan(
+    curEpochConfig?.breathingRateBpm ?? 5,
+    curEpochConfig?.inhaleRatio ?? 40,
+    curEpochConfig?.exhaleRatio ?? 60,
+    curEpochConfig?.holdAfterInhaleSeconds ?? 0,
+    curEpochConfig?.holdAfterExhaleSeconds ?? 0,
+  );
 
   return (
     <div className="space-y-5 max-w-4xl mx-auto">
@@ -838,33 +856,13 @@ function MeasurePage() {
             </div>
           </div>
 
-          <div className="relative flex h-60 w-60 items-center justify-center">
-            <div className="absolute h-56 w-56 rounded-full border border-dashed border-border" />
-            <div
-              className="flex items-center justify-center rounded-full transition-[width,height] duration-75 ease-linear shadow-sm"
-              style={{
-                width: `${circlePx}px`,
-                height: `${circlePx}px`,
-                backgroundColor:
-                  display.breathingPhase === "inhale"
-                    ? "color-mix(in oklab, var(--signal-inhale) 24%, transparent)"
-                    : display.breathingPhase === "exhale"
-                      ? "color-mix(in oklab, var(--signal-exhale) 20%, transparent)"
-                      : "color-mix(in oklab, var(--muted) 80%, transparent)",
-                border: `2px solid ${
-                  display.breathingPhase === "inhale"
-                    ? "var(--signal-inhale)"
-                    : display.breathingPhase === "exhale"
-                      ? "var(--signal-exhale)"
-                      : "var(--border)"
-                }`,
-              }}
-            >
-              <span className="font-mono text-2xl font-semibold tabular-nums text-foreground">
-                {display.phaseRemainingSec.toFixed(1)} s
-              </span>
-            </div>
-          </div>
+          <PacerTypeControl value={pacerType} onChange={changePacerType} />
+          {display.inRest ? (
+            <p className="py-12 text-center text-muted-foreground">Odpočívejte a dýchejte vlastním tempem.</p>
+          ) : (
+            <BreathingPacer type={pacerType} plan={currentPlan} phase={display.breathingPhase}
+              progress={display.phaseProgress} level={display.circleLevel} remaining={display.phaseRemainingSec} />
+          )}
 
           <div className="grid w-full max-w-md grid-cols-3 gap-3 rounded-lg border border-border bg-muted/30 p-3 text-center">
             <div>

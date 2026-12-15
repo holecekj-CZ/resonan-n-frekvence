@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Pacer presentation
+- Keep both pacer variants driven by the measurement loop's phase and progress; switching presentation must not restart timing or RR recording.
+- Build curve geometry in `src/lib/domain/pacer-curve.ts` with equal ramp x/y distances to preserve 45-degree slopes independently of phase durations.
+- Keep the pacer presentation choice in the measurement URL so reloads preserve it without adding a new browser-storage data store.
