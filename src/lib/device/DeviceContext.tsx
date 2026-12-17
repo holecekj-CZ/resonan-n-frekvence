@@ -8,19 +8,13 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type {
-  ConnectionState,
-  DeviceConnectionEvent,
-  DeviceSource,
-  SimulatorSettings,
-} from "@/lib/domain/types";
+import type { ConnectionState, DeviceConnectionEvent, DeviceSource } from "@/lib/domain/types";
 import {
   HEART_RATE_MEASUREMENT_CHAR_UUID,
   HEART_RATE_SERVICE_UUID,
   parseHeartRateMeasurement,
   reconstructPacketTimestamps,
 } from "./bleParser";
-import { DEFAULT_SIMULATOR_SETTINGS, generateSimulatedBeat } from "./simulator";
 
 export interface LiveRRSample {
   sequence: number;
@@ -29,7 +23,6 @@ export interface LiveRRSample {
   rrMs: number;
   hrBpm: number;
   packetBatchId: number;
-  isSimulated: boolean;
 }
 
 type RRSampleListener = (sample: LiveRRSample) => void;
@@ -63,17 +56,13 @@ interface DeviceContextValue {
   deviceSource: DeviceSource | null;
   deviceId: string | null;
   deviceName: string | null;
-  isSimulated: boolean;
   webBluetoothSupported: boolean;
   currentHrBpm: number | null;
   recentRR: LiveRRSample[];
   streamQualityPercent: number;
   lastError: string | null;
   connectionLog: DeviceConnectionEvent[];
-  simulatorSettings: SimulatorSettings;
-  updateSimulatorSettings: (patch: Partial<SimulatorSettings>) => void;
   connectPolarH10: () => Promise<void>;
-  startSimulator: () => void;
   disconnect: () => void;
   subscribeRR: (listener: RRSampleListener) => () => void;
   subscribeConnectionEvents: (listener: ConnectionEventListener) => () => void;
@@ -90,18 +79,10 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
   const [recentRR, setRecentRR] = useState<LiveRRSample[]>([]);
   const [lastError, setLastError] = useState<string | null>(null);
   const [connectionLog, setConnectionLog] = useState<DeviceConnectionEvent[]>([]);
-  const [simulatorSettings, setSimulatorSettings] = useState<SimulatorSettings>(
-    DEFAULT_SIMULATOR_SETTINGS,
-  );
   const [webBluetoothSupported, setWebBluetoothSupported] = useState(false);
 
   const rrListenersRef = useRef<Set<RRSampleListener>>(new Set());
   const eventListenersRef = useRef<Set<ConnectionEventListener>>(new Set());
-  const simSettingsRef = useRef<SimulatorSettings>(simulatorSettings);
-  simSettingsRef.current = simulatorSettings;
-
-  const simTimerRef = useRef<number | null>(null);
-  const simElapsedMsRef = useRef<number>(0);
   const seqRef = useRef<number>(0);
   const batchRef = useRef<number>(0);
   const lastReconstructedTsRef = useRef<number | null>(null);
@@ -140,16 +121,8 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
     rrListenersRef.current.forEach((fn) => fn(sample));
   }, []);
 
-  const stopSimulatorInternal = useCallback(() => {
-    if (simTimerRef.current !== null) {
-      window.clearTimeout(simTimerRef.current);
-      simTimerRef.current = null;
-    }
-  }, []);
-
   const disconnect = useCallback(() => {
     manualDisconnectRef.current = true;
-    stopSimulatorInternal();
 
     if (bleCharRef.current) {
       try {
@@ -172,7 +145,7 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
     setDeviceName(null);
     setCurrentHrBpm(null);
     pushConnectionEvent("disconnected", "Odpojeno uživatelem.");
-  }, [pushConnectionEvent, stopSimulatorInternal]);
+  }, [pushConnectionEvent]);
 
   const attachBleNotifications = useCallback(
     async (device: BluetoothDeviceLike) => {
@@ -222,7 +195,6 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
               rrMs,
               hrBpm: Math.round(60000 / rrMs),
               packetBatchId: batchId,
-              isSimulated: false,
             });
           }
         } catch (err) {
@@ -242,7 +214,6 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
   );
 
   const connectPolarH10 = useCallback(async () => {
-    stopSimulatorInternal();
     manualDisconnectRef.current = false;
     setLastError(null);
 
@@ -256,7 +227,7 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
 
     if (!navBt) {
       const msg =
-        "Tento prohlížeč nepodporuje Web Bluetooth API. Na Androidu použijte Chrome/Edge, nebo aktivujte Simulátor RR streamu.";
+        "Tento prohlížeč nepodporuje Web Bluetooth API. Použijte Chrome nebo Edge na Androidu, macOS či Windows.";
       setLastError(msg);
       setConnectionState("error");
       pushConnectionEvent("error", msg);
@@ -313,63 +284,7 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
       setConnectionState("error");
       pushConnectionEvent("error", msg);
     }
-  }, [attachBleNotifications, pushConnectionEvent, stopSimulatorInternal]);
-
-  const startSimulator = useCallback(() => {
-    disconnect();
-    manualDisconnectRef.current = false;
-    setLastError(null);
-    setDeviceSource("simulator");
-    setDeviceId("sim-polar-h10");
-    setDeviceName("Simulátor Polar H10 (SIMULOVANÁ DATA)");
-    setConnectionState("streaming");
-    simElapsedMsRef.current = performance.now();
-    lastReconstructedTsRef.current = simElapsedMsRef.current;
-    pushConnectionEvent("streaming_started", "Spuštěn simulátor RR streamu (simulovaná data).");
-
-    const scheduleNextBeat = () => {
-      const settings = simSettingsRef.current;
-      // Optional simulated BLE dropout
-      if (settings.dropoutProbability > 0 && Math.random() < settings.dropoutProbability) {
-        pushConnectionEvent("disconnected", "Simulovaný výpadek BLE paketu (3 s).");
-        simElapsedMsRef.current += 3000;
-        simTimerRef.current = window.setTimeout(() => {
-          pushConnectionEvent("reconnected", "Simulovaný stream obnoven po výpadku.");
-          scheduleNextBeat();
-        }, 3000);
-        return;
-      }
-
-      const beat = generateSimulatedBeat(simElapsedMsRef.current, settings);
-      simElapsedMsRef.current = beat.timestampMs;
-      seqRef.current += 1;
-      batchRef.current += 1;
-
-      emitSample({
-        sequence: seqRef.current,
-        timestampMs: beat.timestampMs,
-        rawRR1024: beat.rawRR1024,
-        rrMs: beat.rrMs,
-        hrBpm: beat.hrBpm,
-        packetBatchId: batchRef.current,
-        isSimulated: true,
-      });
-
-      simTimerRef.current = window.setTimeout(scheduleNextBeat, Math.max(250, beat.rrMs));
-    };
-
-    scheduleNextBeat();
-  }, [disconnect, emitSample, pushConnectionEvent]);
-
-  useEffect(() => {
-    return () => {
-      stopSimulatorInternal();
-    };
-  }, [stopSimulatorInternal]);
-
-  const updateSimulatorSettings = useCallback((patch: Partial<SimulatorSettings>) => {
-    setSimulatorSettings((prev) => ({ ...prev, ...patch }));
-  }, []);
+  }, [attachBleNotifications, pushConnectionEvent]);
 
   const subscribeRR = useCallback((listener: RRSampleListener) => {
     rrListenersRef.current.add(listener);
@@ -407,17 +322,13 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
       deviceSource,
       deviceId,
       deviceName,
-      isSimulated: deviceSource === "simulator",
       webBluetoothSupported,
       currentHrBpm,
       recentRR,
       streamQualityPercent,
       lastError,
       connectionLog,
-      simulatorSettings,
-      updateSimulatorSettings,
       connectPolarH10,
-      startSimulator,
       disconnect,
       subscribeRR,
       subscribeConnectionEvents,
@@ -433,12 +344,9 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
       disconnect,
       lastError,
       recentRR,
-      simulatorSettings,
-      startSimulator,
       streamQualityPercent,
       subscribeConnectionEvents,
       subscribeRR,
-      updateSimulatorSettings,
       webBluetoothSupported,
     ],
   );

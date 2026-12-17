@@ -13,7 +13,7 @@ const NAV_ITEMS = [
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const { connectionState, currentHrBpm, isSimulated } = useDevice();
+  const { connectionState, currentHrBpm } = useDevice();
 
   const statusDotClass =
     connectionState === "streaming"
@@ -64,11 +64,6 @@ export function AppShell({ children }: { children: ReactNode }) {
             {currentHrBpm !== null && (
               <span className="font-mono tabular-nums text-foreground font-semibold">
                 {currentHrBpm} BPM
-              </span>
-            )}
-            {isSimulated && (
-              <span className="rounded bg-signal-simulated px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-signal-simulated-foreground">
-                Simulace
               </span>
             )}
           </Link>

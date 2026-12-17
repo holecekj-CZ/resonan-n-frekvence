@@ -1,10 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Bluetooth, Cpu, HeartPulse, PlugZap, Radio, ShieldAlert } from "lucide-react";
+import { Bluetooth, HeartPulse, PlugZap, Radio, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { formatConnectionStateCs, useDevice } from "@/lib/device/DeviceContext";
 import {
   ResponsiveContainer,
@@ -23,7 +21,7 @@ export const Route = createFileRoute("/device")({
       {
         name: "description",
         content:
-          "Připojení hrudního pásu Polar H10 přes Web Bluetooth (Heart Rate Service 0x180D) a simulátor RR streamu.",
+          "Připojení hrudního pásu Polar H10 přes Web Bluetooth (Heart Rate Service 0x180D) a živý RR stream.",
       },
       { property: "og:title", content: "Připojení zařízení | Rezonance HRV" },
       {
@@ -41,17 +39,13 @@ function DevicePage() {
   const {
     connectionState,
     deviceName,
-    isSimulated,
     webBluetoothSupported,
     currentHrBpm,
     recentRR,
     streamQualityPercent,
     lastError,
     connectionLog,
-    simulatorSettings,
-    updateSimulatorSettings,
     connectPolarH10,
-    startSimulator,
     disconnect,
   } = useDevice();
 
@@ -67,8 +61,7 @@ function DevicePage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Připojení zařízení a RR stream</h1>
           <p className="text-sm text-muted-foreground">
-            Přímý příjem RR intervalů z Polar H10 (BLE GATT 0x180D / 0x2A37, převod 1/1024 s) nebo
-            simulátor pro vývoj a ověření analýzy.
+            Přímý příjem RR intervalů z Polar H10 (BLE GATT 0x180D / 0x2A37, převod 1/1024 s).
           </p>
         </div>
         {connectionState === "streaming" && (
@@ -85,163 +78,63 @@ function DevicePage() {
         </div>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Bluetooth className="h-4 w-4 text-primary" />
-              Polar H10 (Web Bluetooth BLE)
-            </CardTitle>
-            <CardDescription>
-              Standardní BLE Heart Rate Service. Zpracovává více RR intervalů v jednom paketu a
-              rekonstruuje monotónní časovou osu.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                onClick={() => void connectPolarH10()}
-                disabled={connectionState === "scanning" || connectionState === "connecting"}
-              >
-                <Radio className="h-4 w-4" />
-                Vyhledat a připojit Polar H10
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Bluetooth className="h-4 w-4 text-primary" />
+            Polar H10 (Web Bluetooth BLE)
+          </CardTitle>
+          <CardDescription>
+            Standardní BLE Heart Rate Service. Zpracovává více RR intervalů v jednom paketu a
+            rekonstruuje monotónní časovou osu.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              onClick={() => void connectPolarH10()}
+              disabled={connectionState === "scanning" || connectionState === "connecting"}
+            >
+              <Radio className="h-4 w-4" />
+              Vyhledat a připojit Polar H10
+            </Button>
+            {connectionState !== "disconnected" && (
+              <Button variant="outline" onClick={disconnect}>
+                <PlugZap className="h-4 w-4" />
+                Odpojit
               </Button>
-              {connectionState !== "disconnected" && (
-                <Button variant="outline" onClick={disconnect}>
-                  <PlugZap className="h-4 w-4" />
-                  Odpojit
-                </Button>
-              )}
-            </div>
-
-            {!webBluetoothSupported && (
-              <p className="text-xs text-muted-foreground rounded-md bg-muted p-3">
-                Web Bluetooth není v tomto prohlížeči dostupný (podporováno v Chrome/Edge na
-                Androidu, macOS a Windows). Pro testování aplikace použijte vestavěný simulátor RR
-                streamu.
-              </p>
             )}
+          </div>
 
-            <div className="grid grid-cols-3 gap-2 rounded-md border border-border p-3 text-center">
-              <div>
-                <div className="text-[11px] text-muted-foreground">Stav</div>
-                <div className="mt-0.5 text-sm font-semibold">
-                  {formatConnectionStateCs(connectionState)}
-                </div>
-              </div>
-              <div>
-                <div className="text-[11px] text-muted-foreground">Aktuální HR</div>
-                <div className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-primary">
-                  {currentHrBpm !== null ? `${currentHrBpm} BPM` : "—"}
-                </div>
-              </div>
-              <div>
-                <div className="text-[11px] text-muted-foreground">Kvalita RR</div>
-                <div className="mt-0.5 font-mono text-lg font-semibold tabular-nums">
-                  {connectionState === "streaming" ? `${streamQualityPercent} %` : "—"}
-                </div>
+          {!webBluetoothSupported && (
+            <p className="text-xs text-muted-foreground rounded-md bg-muted p-3">
+              Web Bluetooth není v tomto prohlížeči dostupný (podporováno v Chrome/Edge na Androidu,
+              macOS a Windows). Otevřete aplikaci v jednom z nich.
+            </p>
+          )}
+
+          <div className="grid grid-cols-3 gap-2 rounded-md border border-border p-3 text-center">
+            <div>
+              <div className="text-[11px] text-muted-foreground">Stav</div>
+              <div className="mt-0.5 text-sm font-semibold">
+                {formatConnectionStateCs(connectionState)}
               </div>
             </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center justify-between text-base">
-              <span className="flex items-center gap-2">
-                <Cpu className="h-4 w-4 text-primary" />
-                Simulátor RR streamu Polar H10
-              </span>
-              <Badge className="bg-signal-simulated text-signal-simulated-foreground hover:bg-signal-simulated">
-                Vždy označeno jako simulace
-              </Badge>
-            </CardTitle>
-            <CardDescription>
-              Generuje sinusovou RSA modulaci, šum, artefakty i výpadky BLE pro validaci algoritmů
-              bez fyzického pásu.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <Label htmlFor="sim-hr" className="text-xs">
-                  Základní HR (BPM)
-                </Label>
-                <Input
-                  id="sim-hr"
-                  type="number"
-                  min={42}
-                  max={110}
-                  value={simulatorSettings.baselineHrBpm}
-                  onChange={(e) =>
-                    updateSimulatorSettings({ baselineHrBpm: Number(e.target.value) || 62 })
-                  }
-                />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="sim-rf" className="text-xs">
-                  Skrytá rezonanční frekvence (BPM)
-                </Label>
-                <Input
-                  id="sim-rf"
-                  type="number"
-                  step={0.25}
-                  min={3.0}
-                  max={7.5}
-                  value={simulatorSettings.trueResonanceBpm}
-                  onChange={(e) =>
-                    updateSimulatorSettings({ trueResonanceBpm: Number(e.target.value) || 4.5 })
-                  }
-                />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="sim-amp" className="text-xs">
-                  Max. RSA amplituda HR (BPM)
-                </Label>
-                <Input
-                  id="sim-amp"
-                  type="number"
-                  min={2}
-                  max={35}
-                  value={simulatorSettings.maxRsaAmplitudeBpm}
-                  onChange={(e) =>
-                    updateSimulatorSettings({ maxRsaAmplitudeBpm: Number(e.target.value) || 16 })
-                  }
-                />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="sim-art" className="text-xs">
-                  Pravděpodobnost artefaktů (%)
-                </Label>
-                <Input
-                  id="sim-art"
-                  type="number"
-                  min={0}
-                  max={15}
-                  step={0.5}
-                  value={Number((simulatorSettings.artifactProbability * 100).toFixed(1))}
-                  onChange={(e) =>
-                    updateSimulatorSettings({
-                      artifactProbability: Math.max(0, Math.min(0.15, Number(e.target.value) / 100)),
-                    })
-                  }
-                />
+            <div>
+              <div className="text-[11px] text-muted-foreground">Aktuální HR</div>
+              <div className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-primary">
+                {currentHrBpm !== null ? `${currentHrBpm} BPM` : "—"}
               </div>
             </div>
-
-            <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" onClick={startSimulator}>
-                Spustit simulátor RR streamu
-              </Button>
-              {isSimulated && (
-                <Button variant="outline" onClick={disconnect}>
-                  Zastavit simulátor
-                </Button>
-              )}
+            <div>
+              <div className="text-[11px] text-muted-foreground">Kvalita RR</div>
+              <div className="mt-0.5 font-mono text-lg font-semibold tabular-nums">
+                {connectionState === "streaming" ? `${streamQualityPercent} %` : "—"}
+              </div>
             </div>
-          </CardContent>
-        </Card>
-      </div>
+          </div>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader className="pb-2">
@@ -258,7 +151,7 @@ function DevicePage() {
         <CardContent>
           {chartData.length < 2 ? (
             <div className="h-52 flex items-center justify-center text-sm text-muted-foreground border border-dashed border-border rounded-md">
-              Připojte Polar H10 nebo spusťte simulátor pro zobrazení živých RR intervalů (ms).
+              Připojte Polar H10 pro zobrazení živých RR intervalů (ms).
             </div>
           ) : (
             <div className="h-56 w-full">
@@ -268,7 +161,12 @@ function DevicePage() {
                   <XAxis
                     dataKey="seq"
                     tick={{ fontSize: 11 }}
-                    label={{ value: "Pořadí tepu", position: "insideBottom", offset: -4, fontSize: 11 }}
+                    label={{
+                      value: "Pořadí tepu",
+                      position: "insideBottom",
+                      offset: -4,
+                      fontSize: 11,
+                    }}
                   />
                   <YAxis
                     domain={["auto", "auto"]}
@@ -300,7 +198,9 @@ function DevicePage() {
         </CardHeader>
         <CardContent>
           {connectionLog.length === 0 ? (
-            <p className="text-xs text-muted-foreground">Zatím nebyly zaznamenány žádné události.</p>
+            <p className="text-xs text-muted-foreground">
+              Zatím nebyly zaznamenány žádné události.
+            </p>
           ) : (
             <div className="max-h-48 overflow-y-auto divide-y divide-border text-xs">
               {connectionLog.map((ev) => (

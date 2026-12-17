@@ -122,12 +122,9 @@ function MeasurePage() {
     deviceId,
     deviceName,
     deviceSource,
-    isSimulated,
     currentHrBpm,
     streamQualityPercent,
     recentRR,
-    startSimulator,
-    updateSimulatorSettings,
     subscribeRR,
     subscribeConnectionEvents,
   } = useDevice();
@@ -361,9 +358,6 @@ function MeasurePage() {
           nextEpRec.startTimestampMs = nowPerf - sessionStartPerfRef.current;
           stageStartPerfRef.current = nowPerf;
           lastPhaseRef.current = null;
-          if (isSimulated) {
-            updateSimulatorSettings({ activeBreathingBpm: nextEpConf.breathingRateBpm });
-          }
           saveActiveSessionCheckpoint(sess);
           return;
         }
@@ -408,9 +402,6 @@ function MeasurePage() {
           nextRec.startTimestampMs = nowPerf - sessionStartPerfRef.current;
           stageStartPerfRef.current = nowPerf;
           lastPhaseRef.current = null;
-          if (isSimulated) {
-            updateSimulatorSettings({ activeBreathingBpm: nextConf.breathingRateBpm });
-          }
         }
         return;
       }
@@ -462,7 +453,7 @@ function MeasurePage() {
 
     const timer = window.setInterval(tick, 50);
     return () => window.clearInterval(timer);
-  }, [finalizeSession, isSimulated, mode, updateSimulatorSettings]);
+  }, [finalizeSession, mode]);
 
   const handleStartTest = () => {
     if (!activeProtocol || activeProtocol.epochs.length === 0) {
@@ -470,7 +461,7 @@ function MeasurePage() {
       return;
     }
     if (connectionState !== "streaming") {
-      toast.error("Nejprve připojte Polar H10 nebo spusťte simulátor RR streamu.");
+      toast.error("Nejprve připojte Polar H10.");
       return;
     }
 
@@ -514,8 +505,8 @@ function MeasurePage() {
       protocolSnapshot: snapshot,
       deviceId: deviceId ?? "unknown",
       deviceName: deviceName ?? "Neznámé zařízení",
-      deviceSource: deviceSource ?? "simulator",
-      isSimulated,
+      deviceSource: deviceSource ?? "polar_h10",
+      isSimulated: false,
       notes: "",
       softwareVersion: SOFTWARE_VERSION,
       epochs: epochRecords,
@@ -537,9 +528,6 @@ function MeasurePage() {
     pausedRef.current = false;
     runningRef.current = true;
 
-    if (isSimulated) {
-      updateSimulatorSettings({ activeBreathingBpm: snapshot.epochs[0]!.breathingRateBpm });
-    }
 
     logSessionEvent("streaming_started", `Test zahájen (${snapshot.name}).`);
     saveActiveSessionCheckpoint(sessionRef.current);
@@ -582,11 +570,6 @@ function MeasurePage() {
     nextEp.startTimestampMs = performance.now() - sessionStartPerfRef.current;
     stageStartPerfRef.current = performance.now();
     lastPhaseRef.current = null;
-    if (isSimulated) {
-      updateSimulatorSettings({
-        activeBreathingBpm: sess.protocolSnapshot.epochs[idx + 1]!.breathingRateBpm,
-      });
-    }
     toast.info(`Přechod na epochu #${idx + 2} (${nextEp.breathingRateBpm.toFixed(2)} BPM).`);
   };
 
@@ -655,9 +638,6 @@ function MeasurePage() {
                 <div className="flex flex-wrap gap-2 pt-2">
                   <Button asChild size="sm">
                     <Link to="/device">Připojit Polar H10</Link>
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={startSimulator}>
-                    Spustit simulátor RR
                   </Button>
                 </div>
               )}
@@ -807,11 +787,6 @@ function MeasurePage() {
                 ? "Analytická fáze"
                 : "Přestávka (bez paceru)"}
           </Badge>
-          {isSimulated && (
-            <Badge className="bg-signal-simulated text-signal-simulated-foreground hover:bg-signal-simulated">
-              Simulovaná data
-            </Badge>
-          )}
         </div>
 
         <div className="flex items-center gap-4 font-mono tabular-nums">

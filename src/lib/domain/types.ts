@@ -9,6 +9,7 @@ export type ConnectionState =
   | "interrupted"
   | "error";
 
+/** "simulator" remains only so recordings saved by earlier versions still load. */
 export type DeviceSource = "polar_h10" | "simulator";
 
 export type BreathingPhase =
@@ -276,6 +277,7 @@ export interface SessionRecord {
   deviceId: string;
   deviceName: string;
   deviceSource: DeviceSource;
+  /** Legacy marker: true only on recordings saved by earlier versions with the removed simulator. */
   isSimulated: boolean;
   notes: string;
   softwareVersion: string;
@@ -286,17 +288,6 @@ export interface SessionRecord {
   phaseEvents: PhaseEvent[];
   analysisConfig: AnalysisConfig;
   evaluation: ResonanceEvaluation | null;
-}
-
-export interface SimulatorSettings {
-  baselineHrBpm: number;
-  trueResonanceBpm: number;
-  maxRsaAmplitudeBpm: number;
-  noiseLevelMs: number;
-  artifactProbability: number; // 0..0.15
-  dropoutProbability: number; // 0..0.05
-  hrDriftBpmPerMin: number;
-  activeBreathingBpm: number;
 }
 
 export const DEFAULT_ARTIFACT_THRESHOLDS: ArtifactThresholds = {

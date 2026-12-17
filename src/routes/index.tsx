@@ -39,8 +39,7 @@ export const Route = createFileRoute("/")({
 });
 
 function Index() {
-  const { connectionState, deviceName, currentHrBpm, streamQualityPercent, isSimulated } =
-    useDevice();
+  const { connectionState, deviceName, currentHrBpm, streamQualityPercent } = useDevice();
   const [sessions, setSessions] = useState<SessionRecord[]>([]);
   const [protocols, setProtocols] = useState<ProtocolConfig[]>([]);
   const [checkpoint, setCheckpoint] = useState<SessionRecord | null>(null);
@@ -162,7 +161,7 @@ function Index() {
             </div>
             <Button asChild variant="secondary" size="sm" className="w-full">
               <Link to="/device">
-                {connectionState === "streaming" ? "Správa zařízení" : "Připojit Polar H10 / Simulátor"}
+                {connectionState === "streaming" ? "Správa zařízení" : "Připojit Polar H10"}
               </Link>
             </Button>
           </CardContent>
@@ -254,8 +253,7 @@ function Index() {
         {sessions.length === 0 ? (
           <Card>
             <CardContent className="py-8 text-center text-sm text-muted-foreground">
-              Zatím nemáte žádná uložená měření. Připojte Polar H10 (nebo spusťte simulátor RR
-              streamu) a zahajte první test.
+              Zatím nemáte žádná uložená měření. Připojte Polar H10 a zahajte první test.
             </CardContent>
           </Card>
         ) : (

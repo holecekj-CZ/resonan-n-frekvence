@@ -6,14 +6,11 @@ import {
   reconstructPacketTimestamps,
   rr1024ToMilliseconds,
 } from "@/lib/device/bleParser";
-import { generateSyntheticRrSeries } from "@/lib/device/simulator";
+import { buildSyntheticSessionForTest, generateSyntheticRrSeries } from "./synthetic-rr";
 import { processEpochArtifacts } from "@/lib/signal/artifacts";
 import { computeWelchSpectralMetrics } from "@/lib/signal/spectral";
 import { computeCycleOscillationMetrics, computeTimeDomainMetrics } from "@/lib/analysis/hrv";
-import {
-  buildSyntheticSessionForTest,
-  evaluateSessionResonance,
-} from "@/lib/analysis/resonance";
+import { evaluateSessionResonance } from "@/lib/analysis/resonance";
 import {
   DEFAULT_ANALYSIS_CONFIG,
   DEFAULT_ARTIFACT_THRESHOLDS,
