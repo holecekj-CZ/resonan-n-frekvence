@@ -36,3 +36,8 @@ use the editor.
 
 ## Mobile navigation
 - Keep mobile navigation fixed to the viewport bottom with safe-area spacing and reserve content space above it, so controls remain reachable and unobscured; keep desktop navigation in the header.
+
+## Evaluation method
+- Bump `ANALYSIS_VERSION` in `src/lib/domain/types.ts` whenever the evaluation math changes; the results page recomputes stored evaluations with an older version from the raw RR data, which is never modified.
+- Every metric reads beats through `expandCleanBeats` (`src/lib/signal/series.ts`), never `cleanedRR` directly, so rebuilt missed beats (`splitCount`) keep the time axis intact everywhere.
+- Fields added to `AnalysisConfig` after release stay optional and get defaults in `evaluateSessionResonance`, because saved recordings carry the config snapshot they were made with.

@@ -132,9 +132,71 @@ function nextPowerOfTwo(n: number): number {
   return p;
 }
 
+/** -3 dB main-lobe width of the Hann window, in FFT bins of the unpadded segment. */
+const HANN_MAINLOBE_BINS = 1.44;
+/** Spacing of the stored PSD curve; the internal grid is finer. */
+const OUTPUT_GRID_FFT_SIZE = 1024;
+
+/** One-sided PSD (ms^2/Hz) of one Hann-windowed, zero-padded segment. */
+function hannPeriodogram(
+  signal: number[],
+  start: number,
+  length: number,
+  fftSize: number,
+  samplingHz: number,
+): Float64Array {
+  const re = new Float64Array(fftSize);
+  const im = new Float64Array(fftSize);
+  let windowPower = 0;
+  for (let i = 0; i < length; i++) {
+    const w = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (length - 1)));
+    windowPower += w * w;
+    re[i] = (signal[start + i] ?? 0) * w;
+  }
+  fftRadix2(re, im);
+  const numBins = fftSize / 2 + 1;
+  const psd = new Float64Array(numBins);
+  for (let k = 0; k < numBins; k++) {
+    const mag2 = (re[k] ?? 0) * (re[k] ?? 0) + (im[k] ?? 0) * (im[k] ?? 0);
+    let p = mag2 / (samplingHz * windowPower);
+    if (k > 0 && k < numBins - 1) p *= 2;
+    psd[k] = p;
+  }
+  return psd;
+}
+
+/** Index of the strongest bin inside the LF band, or -1. */
+function lfPeakBin(psd: Float64Array, df: number): number {
+  let best = -1;
+  let bestP = -1;
+  for (let k = 0; k < psd.length; k++) {
+    const f = k * df;
+    if (f < 0.04) continue;
+    if (f > 0.15) break;
+    if ((psd[k] ?? 0) > bestP) {
+      bestP = psd[k] ?? 0;
+      best = k;
+    }
+  }
+  return best;
+}
+
 /**
- * Computes one-sided Welch Power Spectral Density (ms^2/Hz) using Hann windows
- * with 50% overlap and zero-padded FFT for smooth frequency grid.
+ * Computes the one-sided Power Spectral Density (ms^2/Hz) of the whole analysed stretch
+ * as a single Hann-windowed periodogram (Welch's method with one full-length segment).
+ *
+ * Why one full-length segment: paced breathing produces one narrow, almost deterministic
+ * line, so averaging several short segments buys little variance reduction and costs
+ * resolution, which is set by the segment length alone. For a 120 s epoch the main lobe
+ * narrows from 0.0225 Hz (64 s segments) to 0.012 Hz (0.72 breaths/min).
+ *
+ * Why Hann rather than Blackman-Harris: at equal length Blackman-Harris has a 1.9-bin
+ * main lobe against Hann's 1.44, i.e. about 30 % worse resolution. Its -92 dB sidelobes
+ * are not needed here, because Hann leakage (-31 dB, falling 18 dB/octave) already sits
+ * well below the physiological background around the breathing line.
+ *
+ * The FFT is zero-padded to a fine grid and the peak is refined by parabolic
+ * interpolation; this sharpens peak location, not resolution.
  */
 export function computeWelchSpectralMetrics(
   nnPoints: TimedNNPoint[],
@@ -173,80 +235,29 @@ export function computeWelchSpectralMetrics(
   const detrended = detrendLinear(samples);
   const n = detrended.length;
 
-  // Choose segment length for Welch: up to 512 samples (128 s at 4 Hz), or full length if shorter
-  const segLen = n >= 768 ? 512 : n >= 384 ? 256 : n;
-  const step = Math.max(1, Math.floor(segLen / 2));
-  // Zero-pad FFT to at least 1024 bins for fine peak localization
-  const fftSize = Math.max(1024, nextPowerOfTwo(segLen));
-  const numBins = fftSize / 2 + 1;
+  const fftSize = Math.max(4096, nextPowerOfTwo(n) * 2);
   const df = resamplingHz / fftSize;
-  const trueResolutionHz = resamplingHz / segLen;
+  const fine = hannPeriodogram(detrended, 0, n, fftSize, resamplingHz);
+  const mainLobeWidthHz = (HANN_MAINLOBE_BINS * resamplingHz) / n;
 
-  // Hann window and window power normalization U
-  const win = new Float64Array(segLen);
-  let winPowerSum = 0;
-  for (let i = 0; i < segLen; i++) {
-    const w = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (segLen - 1)));
-    win[i] = w;
-    winPowerSum += w * w;
-  }
-
-  const psdAccum = new Float64Array(numBins);
-  let segmentCount = 0;
-  const segmentPeakFreqs: number[] = [];
-
-  for (let start = 0; start + segLen <= n; start += step) {
-    const re = new Float64Array(fftSize);
-    const im = new Float64Array(fftSize);
-    for (let i = 0; i < segLen; i++) {
-      re[i] = detrended[start + i]! * win[i]!;
-    }
-    fftRadix2(re, im);
-
-    let segBestBin = 0;
-    let segBestP = -1;
-
-    for (let k = 0; k < numBins; k++) {
-      const mag2 = re[k]! * re[k]! + im[k]! * im[k]!;
-      let p = mag2 / (resamplingHz * winPowerSum);
-      if (k > 0 && k < numBins - 1) p *= 2; // one-sided PSD
-      psdAccum[k] = (psdAccum[k] ?? 0) + p;
-
-      const f = k * df;
-      if (f >= 0.04 && f <= 0.15 && p > segBestP) {
-        segBestP = p;
-        segBestBin = k;
-      }
-    }
-    if (segBestBin > 0) {
-      segmentPeakFreqs.push(segBestBin * df);
-    }
-    segmentCount += 1;
-  }
-
-  if (segmentCount === 0) {
-    segmentCount = 1;
-  }
-
+  // Stored curve keeps the previous grid spacing so saved recordings do not grow.
+  const decimation = Math.max(1, Math.round(fftSize / OUTPUT_GRID_FFT_SIZE));
   const psd: SpectralPoint[] = [];
-  for (let k = 0; k < numBins; k++) {
+  for (let k = 0; k < fine.length; k += decimation) {
     const f = k * df;
     if (f > 0.5) break;
-    psd.push({
-      frequencyHz: Number(f.toFixed(5)),
-      powerMs2Hz: (psdAccum[k] ?? 0) / segmentCount,
-    });
+    psd.push({ frequencyHz: Number(f.toFixed(5)), powerMs2Hz: fine[k] ?? 0 });
   }
 
-  // Trapezoidal integration for LF (0.04-0.15 Hz) and HF (0.15-0.40 Hz)
+  // Trapezoidal integration on the fine grid for LF (0.04-0.15 Hz) and HF (0.15-0.40 Hz)
   const integrateBand = (fLow: number, fHigh: number): number => {
     let area = 0;
-    for (let i = 0; i < psd.length - 1; i++) {
-      const p0 = psd[i]!;
-      const p1 = psd[i + 1]!;
-      if (p1.frequencyHz < fLow || p0.frequencyHz > fHigh) continue;
-      const width = p1.frequencyHz - p0.frequencyHz;
-      area += 0.5 * (p0.powerMs2Hz + p1.powerMs2Hz) * width;
+    for (let k = 0; k < fine.length - 1; k++) {
+      const f0 = k * df;
+      const f1 = f0 + df;
+      if (f1 < fLow) continue;
+      if (f0 > fHigh) break;
+      area += 0.5 * ((fine[k] ?? 0) + (fine[k + 1] ?? 0)) * df;
     }
     return area;
   };
@@ -255,56 +266,73 @@ export function computeWelchSpectralMetrics(
   const hfPowerMs2 = integrateBand(0.15, 0.4);
   const lfHfRatio = hfPowerMs2 > 0.001 ? lfPowerMs2 / hfPowerMs2 : null;
 
-  // Locate dominant peak in LF band (0.04 - 0.15 Hz)
-  const lfPoints = psd.filter((p) => p.frequencyHz >= 0.04 && p.frequencyHz <= 0.15);
-  let peakIdx = 0;
-  let peakPower = 0;
-  for (let i = 0; i < lfPoints.length; i++) {
-    if (lfPoints[i]!.powerMs2Hz > peakPower) {
-      peakPower = lfPoints[i]!.powerMs2Hz;
-      peakIdx = i;
+  // Dominant LF peak, refined between bins with a parabola through the log power.
+  const peakBin = lfPeakBin(fine, df);
+  const peakPower = peakBin >= 0 ? (fine[peakBin] ?? 0) : 0;
+  let dominantLfFrequencyHz = peakBin >= 0 ? peakBin * df : 0;
+  if (peakBin > 0 && peakBin < fine.length - 1) {
+    const a = fine[peakBin - 1] ?? 0;
+    const c = fine[peakBin + 1] ?? 0;
+    if (a > 0 && c > 0 && peakPower > a && peakPower > c) {
+      const la = Math.log(a);
+      const lb = Math.log(peakPower);
+      const lc = Math.log(c);
+      const curvature = la - 2 * lb + lc;
+      if (curvature < 0) {
+        dominantLfFrequencyHz += ((0.5 * (la - lc)) / curvature) * df;
+      }
     }
   }
-
-  const dominantLfFrequencyHz = lfPoints[peakIdx]?.frequencyHz ?? 0;
   const dominantLfFrequencyBpm = dominantLfFrequencyHz * 60;
 
   // Peak prominence: ratio of dominant peak to median LF background power
-  const sortedLfPowers = lfPoints.map((p) => p.powerMs2Hz).sort((a, b) => a - b);
-  const medianLfPower = sortedLfPowers[Math.floor(sortedLfPowers.length / 2)] ?? 0;
+  const lfPowers: number[] = [];
+  for (let k = 0; k < fine.length; k++) {
+    const f = k * df;
+    if (f < 0.04) continue;
+    if (f > 0.15) break;
+    lfPowers.push(fine[k] ?? 0);
+  }
+  lfPowers.sort((a, b) => a - b);
+  const medianLfPower = lfPowers[Math.floor(lfPowers.length / 2)] ?? 0;
   const spectralPeakProminence =
     medianLfPower > 0 ? peakPower / medianLfPower : peakPower > 0 ? 10 : 0;
 
-  // Full Width at Half Maximum (FWHM) around dominant LF peak
+  // Full Width at Half Maximum (FWHM) around the dominant LF peak
   const halfMax = peakPower / 2;
-  let leftFreq = dominantLfFrequencyHz;
-  for (let i = peakIdx; i >= 0; i--) {
-    leftFreq = lfPoints[i]!.frequencyHz;
-    if (lfPoints[i]!.powerMs2Hz <= halfMax) break;
-  }
-  let rightFreq = dominantLfFrequencyHz;
-  for (let i = peakIdx; i < lfPoints.length; i++) {
-    rightFreq = lfPoints[i]!.frequencyHz;
-    if (lfPoints[i]!.powerMs2Hz <= halfMax) break;
-  }
-  const peakWidthFwhmHz = Math.max(df, rightFreq - leftFreq);
+  let left = Math.max(0, peakBin);
+  while (left > 0 && (fine[left] ?? 0) > halfMax) left--;
+  let right = Math.max(0, peakBin);
+  while (right < fine.length - 1 && (fine[right] ?? 0) > halfMax) right++;
+  const peakWidthFwhmHz = Math.max(df, (right - left) * df);
 
-  // Stability across Welch segments
+  // Stability over time: the LF peak of three half-length, half-overlapping windows.
+  // This asks whether the rhythm stayed at one frequency, so coarser resolution is fine.
   let frequencyStabilityScore = 75;
-  if (segmentPeakFreqs.length >= 2) {
-    const meanF = segmentPeakFreqs.reduce((s, v) => s + v, 0) / segmentPeakFreqs.length;
-    const variance =
-      segmentPeakFreqs.reduce((s, v) => s + (v - meanF) * (v - meanF), 0) /
-      segmentPeakFreqs.length;
-    const sdHz = Math.sqrt(variance);
-    // 0 Hz SD -> 100, 0.025 Hz SD -> 0
-    frequencyStabilityScore = Math.max(0, Math.min(100, Math.round(100 - (sdHz / 0.025) * 100)));
+  const subLen = Math.floor(n / 2);
+  if (subLen >= resamplingHz * 40) {
+    const subPeaks: number[] = [];
+    for (const start of [0, Math.floor((n - subLen) / 2), n - subLen]) {
+      const sub = hannPeriodogram(detrended, start, subLen, fftSize, resamplingHz);
+      const bin = lfPeakBin(sub, df);
+      if (bin > 0) subPeaks.push(bin * df);
+    }
+    if (subPeaks.length >= 2) {
+      const meanF = subPeaks.reduce((s, v) => s + v, 0) / subPeaks.length;
+      const variance =
+        subPeaks.reduce((s, v) => s + (v - meanF) * (v - meanF), 0) / subPeaks.length;
+      // 0 Hz SD -> 100, 0.025 Hz SD -> 0
+      frequencyStabilityScore = Math.max(
+        0,
+        Math.min(100, Math.round(100 - (Math.sqrt(variance) / 0.025) * 100)),
+      );
+    }
   }
 
   return {
     method: "welch_fft",
     resamplingHz,
-    frequencyResolutionHz: Number(trueResolutionHz.toFixed(4)),
+    frequencyResolutionHz: Number(mainLobeWidthHz.toFixed(4)),
     analyzedDurationSeconds: durationSec,
     lfPowerMs2,
     hfPowerMs2,
@@ -317,5 +345,8 @@ export function computeWelchSpectralMetrics(
     frequencyStabilityScore,
     psd,
     limitations,
+    windowType: "hann",
+    segmentCount: 1,
+    segmentLengthSeconds: n / resamplingHz,
   };
 }

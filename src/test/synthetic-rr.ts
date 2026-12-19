@@ -28,6 +28,8 @@ export function generateSyntheticRrSeries(options: {
   noiseLevelMs?: number;
   artifactIndices?: number[];
   seed?: number;
+  /** Shifts the heart-rate wave later in time by this many seconds. */
+  waveDelaySeconds?: number;
 }): { timestampMs: number; rrMs: number; rawRR1024: number }[] {
   const baselineHr = options.baselineHrBpm ?? 65;
   const amplitude = options.rsaPeakToTroughHrBpm ?? 14;
@@ -51,7 +53,7 @@ export function generateSyntheticRrSeries(options: {
 
   while (tMs < options.durationSeconds * 1000) {
     const tSec = tMs / 1000;
-    const hr = baselineHr + (amplitude / 2) * Math.sin(2 * Math.PI * freqHz * tSec);
+    const hr = baselineHr + (amplitude / 2) * Math.sin(2 * Math.PI * freqHz * (tSec - (options.waveDelaySeconds ?? 0)));
     let rrMs = 60000 / hr + (noise > 0 ? gaussianRandom(rng) * noise : 0);
     if (artifactSet.has(idx)) {
       rrMs = rrMs * 0.58;

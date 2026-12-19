@@ -18,7 +18,7 @@ function triggerDownload(filename: string, content: string, mimeType: string): v
  */
 export function buildSessionJsonExport(session: SessionRecord): string {
   const payload = {
-    exportSchemaVersion: "1.0",
+    exportSchemaVersion: "1.1",
     exportedAt: new Date().toISOString(),
     metadata: {
       sessionId: session.id,
@@ -62,7 +62,7 @@ export function buildSessionCsvExport(session: SessionRecord): string {
     `# protocol_name,${session.protocolSnapshot.name.replace(/,/g, ";")}`,
     `# candidate_resonance_bpm,${session.evaluation?.candidateFrequencyBpm ?? "N/A"}`,
     `# confidence,${session.evaluation?.confidence ?? "N/A"}`,
-    "sequence_number,epoch_id,breathing_rate_bpm,phase_type,timestamp_ms,raw_rr_1024,rr_ms,cleaned_nn_ms,artifact_flag,artifact_type,correction_type,correction_reason,packet_batch_id",
+    "sequence_number,epoch_id,breathing_rate_bpm,phase_type,timestamp_ms,raw_rr_1024,rr_ms,cleaned_nn_ms,artifact_flag,artifact_type,correction_type,correction_reason,packet_batch_id,nn_split_count",
   ];
 
   for (const r of session.rrIntervals) {
@@ -83,6 +83,7 @@ export function buildSessionCsvExport(session: SessionRecord): string {
         r.correctionType,
         `"${reason}"`,
         r.packetBatchId,
+        r.splitCount ?? 1,
       ].join(","),
     );
   }

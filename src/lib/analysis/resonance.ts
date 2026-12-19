@@ -1,15 +1,40 @@
+import {
+  ANALYSIS_VERSION,
+  DEFAULT_ARTIFACT_THRESHOLDS,
+  DEFAULT_SCORING_WEIGHTS,
+} from "@/lib/domain/types";
 import type {
   AnalysisConfig,
   ArtifactEvent,
   EpochAnalysisResult,
-  EpochRecord,
+  PhaseCoherenceMetrics,
   ResonanceEvaluation,
   RRIntervalRecord,
   SessionRecord,
 } from "@/lib/domain/types";
 import { processEpochArtifacts } from "@/lib/signal/artifacts";
 import { computeWelchSpectralMetrics } from "@/lib/signal/spectral";
+import { computeCyclePlan } from "@/lib/domain/pacer";
+import { expandCleanBeats } from "@/lib/signal/series";
 import { computeCycleOscillationMetrics, computeTimeDomainMetrics } from "./hrv";
+import { computePhaseCoherence } from "./phase";
+
+/** Spans of session time during which the user had the test (and the pacer) paused. */
+function collectPauses(session: SessionRecord): Array<{ fromMs: number; toMs: number }> {
+  const pauses: Array<{ fromMs: number; toMs: number }> = [];
+  let openFrom: number | null = null;
+  const events = [...session.connectionEvents].sort((a, b) => a.timestampMs - b.timestampMs);
+  for (const ev of events) {
+    if (ev.eventType === "paused" && openFrom === null) {
+      openFrom = ev.timestampMs;
+    } else if (ev.eventType === "resumed" && openFrom !== null) {
+      pauses.push({ fromMs: openFrom, toMs: ev.timestampMs });
+      openFrom = null;
+    }
+  }
+  if (openFrom !== null) pauses.push({ fromMs: openFrom, toMs: Number.POSITIVE_INFINITY });
+  return pauses;
+}
 
 function normalizeMinMax(values: number[], idx: number): number {
   if (values.length === 0) return 0;
@@ -34,6 +59,12 @@ export function evaluateSessionResonance(
   artifactEvents: ArtifactEvent[];
   evaluation: ResonanceEvaluation;
 } {
+  // Recordings saved by older versions lack the newer settings; they are evaluated with
+  // the current defaults for those, so every recording goes through the same method.
+  const thresholds = { ...DEFAULT_ARTIFACT_THRESHOLDS, ...config.thresholds };
+  const weights = { ...DEFAULT_SCORING_WEIGHTS, ...config.weights };
+  const pauses = collectPauses(session);
+
   const allUpdatedRR: RRIntervalRecord[] = [];
   const allArtifactEvents: ArtifactEvent[] = [];
   const rawEpochResults: Omit<EpochAnalysisResult, "compositeScore" | "normalizedCriteria">[] = [];
@@ -67,29 +98,22 @@ export function evaluateSessionResonance(
       epoch.id,
       epoch.adaptationDurationSeconds,
       0,
-      config.thresholds,
+      thresholds,
     );
     const processedAnalysis = processEpochArtifacts(
       analysisRR,
       epoch.id,
       epoch.analysisDurationSeconds,
       epochDropouts,
-      config.thresholds,
+      thresholds,
     );
 
     allUpdatedRR.push(...processedAdaptation.processed, ...processedAnalysis.processed);
     allArtifactEvents.push(...processedAnalysis.artifactEvents);
 
-    const validNN = processedAnalysis.processed
-      .filter((r) => r.cleanedRR !== null && r.cleanedRR > 0)
-      .map((r) => r.cleanedRR!);
-
-    const timedNN = processedAnalysis.processed
-      .filter((r) => r.cleanedRR !== null && r.cleanedRR > 0)
-      .map((r) => ({
-        timeSec: r.timestampMs / 1000,
-        rrMs: r.cleanedRR!,
-      }));
+    // One beat series for every metric, with rebuilt missed beats in their real places
+    const timedNN = expandCleanBeats(processedAnalysis.processed);
+    const validNN = timedNN.map((b) => b.rrMs);
 
     const timeDomain = computeTimeDomainMetrics(validNN);
     const oscillation = computeCycleOscillationMetrics(
@@ -97,6 +121,26 @@ export function evaluateSessionResonance(
       epoch.breathingRateBpm,
     );
     const spectral = computeWelchSpectralMetrics(timedNN, config.resamplingHz);
+
+    // Pacer timeline: the pacer starts an inhale at the epoch start and runs through
+    // adaptation into analysis without a reset, standing still only during pauses.
+    let phase: PhaseCoherenceMetrics | null = null;
+    try {
+      const plan = computeCyclePlan(
+        epoch.breathingRateBpm,
+        epoch.inhaleDurationSeconds,
+        epoch.exhaleDurationSeconds,
+        epoch.holdAfterInhaleSeconds,
+        epoch.holdAfterExhaleSeconds,
+      );
+      phase = computePhaseCoherence(
+        timedNN,
+        { startMs: epoch.startTimestampMs, plan, pauses },
+        config.resamplingHz,
+      );
+    } catch {
+      phase = null;
+    }
 
     // Re-check sufficiency with cycle count
     const quality = { ...processedAnalysis.quality, warnings: [...processedAnalysis.quality.warnings] };
@@ -115,16 +159,18 @@ export function evaluateSessionResonance(
       timeDomain,
       oscillation,
       spectral,
+      phase,
     });
   }
 
   // Normalize criteria across epochs and compute transparent weighted composite score
-  const weights = config.weights;
   const totalWeight =
     weights.peakToTroughHr +
     weights.lfPower +
     weights.dominantLfPeak +
     weights.spectralProminence +
+    weights.phaseCoherence +
+    weights.phaseSynchrony +
     weights.oscillationRegularity +
     weights.cycleStability +
     weights.signalQuality +
@@ -141,6 +187,13 @@ export function evaluateSessionResonance(
     const nLf = normalizeMinMax(lfs, idx);
     const nDomPeak = normalizeMinMax(domPeaks, idx);
     const nProm = normalizeMinMax(prominences, idx);
+    // Phase criteria are absolute (not min-max): coherence is already a 0..1 correlation.
+    // Synchrony rewards a phase near 0 degrees and is scaled by coherence, because a
+    // phase read from an incoherent signal carries no information.
+    const nCoh = r.phase ? r.phase.coherence : 0;
+    const nSync = r.phase
+      ? r.phase.coherence * 0.5 * (1 + Math.cos((r.phase.phaseDegrees * Math.PI) / 180))
+      : 0;
     const nReg = Math.max(0, Math.min(1, r.oscillation.regularityScore / 100));
     const nStab = Math.max(0, Math.min(1, 1 - r.oscillation.cvAmplitudePercent / 80));
     const nQual = Math.max(0, Math.min(1, r.quality.qualityScore / 100));
@@ -151,6 +204,8 @@ export function evaluateSessionResonance(
         nLf * weights.lfPower +
         nDomPeak * weights.dominantLfPeak +
         nProm * weights.spectralProminence +
+        nCoh * weights.phaseCoherence +
+        nSync * weights.phaseSynchrony +
         nReg * weights.oscillationRegularity +
         nStab * weights.cycleStability +
         nQual * weights.signalQuality +
@@ -165,6 +220,8 @@ export function evaluateSessionResonance(
         lfPower: Number(nLf.toFixed(3)),
         dominantLfPeak: Number(nDomPeak.toFixed(3)),
         spectralProminence: Number(nProm.toFixed(3)),
+        phaseCoherence: Number(nCoh.toFixed(3)),
+        phaseSynchrony: Number(nSync.toFixed(3)),
         oscillationRegularity: Number(nReg.toFixed(3)),
         cycleStability: Number(nStab.toFixed(3)),
         signalQuality: Number(nQual.toFixed(3)),
@@ -226,6 +283,7 @@ export function evaluateSessionResonance(
         weightsUsed: weights,
         unequalEpochLengthsDetected,
         edgeOfRangeWarning: null,
+        analysisVersion: ANALYSIS_VERSION,
       },
     };
   }
@@ -290,6 +348,11 @@ export function evaluateSessionResonance(
   selectionReasons.push(
     `LF power (0,04–0,15 Hz): ${best.spectral.lfPowerMs2.toFixed(0)} ms² s dominantním vrcholem na ${best.spectral.dominantLfFrequencyHz.toFixed(3)} Hz (${best.spectral.dominantLfFrequencyBpm.toFixed(2)} BPM).`,
   );
+  if (best.phase && best.phase.analyzedSeconds > 0) {
+    selectionReasons.push(
+      `Fázová koherence s pacerem: ${best.phase.coherence.toFixed(2)}, tep ${best.phase.lagSeconds >= 0 ? "za pacerem" : "před pacerem"} o ${Math.abs(best.phase.lagSeconds).toFixed(1)} s (${best.phase.phaseDegrees.toFixed(0)}°).`,
+    );
+  }
   selectionReasons.push(
     `Kvalita signálu ${best.quality.qualityScore} % (${best.oscillation.validCycleCount} validních cyklů, ${best.quality.artifactPercentage.toFixed(1)} % artefaktů).`,
   );
@@ -310,6 +373,7 @@ export function evaluateSessionResonance(
       weightsUsed: weights,
       unequalEpochLengthsDetected,
       edgeOfRangeWarning,
+      analysisVersion: ANALYSIS_VERSION,
     },
   };
 }

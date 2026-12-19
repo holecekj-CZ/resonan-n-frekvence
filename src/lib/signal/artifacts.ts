@@ -20,6 +20,25 @@ function median(values: number[]): number {
   return ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
 }
 
+/** Linear-interpolated quantile of an ascending-sorted list. */
+function quantile(sorted: number[], q: number): number {
+  if (sorted.length === 0) return 0;
+  const pos = (sorted.length - 1) * q;
+  const lo = Math.floor(pos);
+  const hi = Math.ceil(pos);
+  const a = sorted[lo] ?? 0;
+  const b = sorted[hi] ?? a;
+  return a + (b - a) * (pos - lo);
+}
+
+/** Beats on each side used to judge how strongly RR is swinging locally. */
+const SWING_WINDOW_BEATS = 10;
+/** Local swing (P90-P10 as % of the median) at which the jump limit starts / stops rising. */
+const SWING_RELAX_START_PCT = 15;
+const SWING_RELAX_FULL_PCT = 30;
+/** Most beats one over-long interval may be rebuilt into. */
+const MAX_MISSED_BEAT_SPLIT = 3;
+
 /**
  * Validates raw RR intervals and produces traceable NN intervals without
  * ever mutating `rawRR1024` or `rrMilliseconds`.
@@ -60,7 +79,69 @@ export function processEpochArtifacts(
     type: ArtifactType | null;
     reason: string | null;
     severity: "low" | "medium" | "high";
+    /** Missed beat only: how many real beats the interval most plausibly spans. */
+    splitCount?: number;
   }> = [];
+
+  const inBounds = (v: number) => v >= thresholds.minRrMs && v <= thresholds.maxRrMs;
+  const baseJumpLimit = thresholds.maxSuddenChangePercent;
+  const maxJumpLimit = Math.max(
+    baseJumpLimit,
+    thresholds.adaptiveJumpMaxPercent ?? baseJumpLimit,
+  );
+
+  /**
+   * Sudden-change limit for beat i. It stays at the base value unless two things hold:
+   * (1) RR is swinging strongly around this beat (robust P90-P10 spread, so single spikes
+   *     do not count), and
+   * (2) the beat fits a smooth wave: it lies between its neighbours, or it is a turning
+   *     point that both flanks were already approaching. A premature beat or a spike
+   *     jumps out of flat or opposing neighbours and fails this test.
+   * Then the limit rises linearly with the swing up to `adaptiveJumpMaxPercent`.
+   */
+  const jumpLimitFor = (i: number): number => {
+    if (maxJumpLimit <= baseJumpLimit) return baseJumpLimit;
+    const at = (k: number): number | null => {
+      const v = rawRecords[k]?.rrMilliseconds;
+      return v !== undefined && inBounds(v) ? v : null;
+    };
+    const rr = at(i);
+    const p1 = at(i - 1);
+    const n1 = at(i + 1);
+    if (rr === null || p1 === null || n1 === null) return baseJumpLimit;
+
+    const monotonic = (p1 <= rr && rr <= n1) || (p1 >= rr && rr >= n1);
+    let fitsWave = monotonic;
+    if (!monotonic) {
+      const p2 = at(i - 2);
+      const n2 = at(i + 2);
+      if (p2 !== null && n2 !== null) {
+        const dir = rr > p1 ? 1 : -1; // +1 = local maximum of RR, -1 = local minimum
+        const leftStep = (p1 - p2) * dir;
+        const rightStep = (n1 - n2) * dir;
+        fitsWave =
+          leftStep >= 0.25 * Math.abs(rr - p1) && rightStep >= 0.25 * Math.abs(rr - n1);
+      }
+    }
+    if (!fitsWave) return baseJumpLimit;
+
+    const around: number[] = [];
+    for (let k = i - SWING_WINDOW_BEATS; k <= i + SWING_WINDOW_BEATS; k++) {
+      if (k === i) continue;
+      const v = at(k);
+      if (v !== null) around.push(v);
+    }
+    if (around.length < 6) return baseJumpLimit;
+    around.sort((a, b) => a - b);
+    const mid = quantile(around, 0.5);
+    if (mid <= 0) return baseJumpLimit;
+    const swingPct = ((quantile(around, 0.9) - quantile(around, 0.1)) / mid) * 100;
+    const share = Math.max(
+      0,
+      Math.min(1, (swingPct - SWING_RELAX_START_PCT) / (SWING_RELAX_FULL_PCT - SWING_RELAX_START_PCT)),
+    );
+    return baseJumpLimit + (maxJumpLimit - baseJumpLimit) * share;
+  };
 
   for (let i = 0; i < rawRecords.length; i++) {
     const rec = rawRecords[i]!;
@@ -88,8 +169,43 @@ export function processEpochArtifacts(
       continue;
     }
 
+    // Symmetric 4-neighbor median reference (i-2, i-1, i+1, i+2) so strong smooth RSA
+    // waves are preserved AND an isolated spike never contaminates its clean neighbors.
+    const neighbors: number[] = [];
+    for (const offset of [-2, -1, 1, 2]) {
+      const nb = rawRecords[i + offset];
+      if (nb && inBounds(nb.rrMilliseconds)) neighbors.push(nb.rrMilliseconds);
+    }
+    const localRef = neighbors.length > 0 ? median(neighbors) : rr;
+    // How many normal beats the interval spans; 2 or 3 means beats the strap did not detect.
+    const beatMultiple = neighbors.length > 0 && localRef > 0 ? Math.round(rr / localRef) : 1;
+    const isBleGap =
+      prev !== null &&
+      rec.timestampMs - prev.timestampMs > rr * thresholds.bleGapMultiplier &&
+      rec.timestampMs - prev.timestampMs > 2000;
+    const missedBeatFlag = (splitCount: number | undefined) => ({
+      isArtifact: true,
+      type: "missed_beat" as const,
+      reason:
+        splitCount !== undefined
+          ? `Chybějící tep: ${rr.toFixed(0)} ms ≈ ${splitCount}× medián ${localRef.toFixed(0)} ms, rozděleno na ${splitCount} stahy po ${(rr / splitCount).toFixed(0)} ms`
+          : `Možný chybějící tep (${rr.toFixed(0)} ms vs medián ${localRef.toFixed(0)} ms)`,
+      severity: "high" as const,
+      ...(splitCount !== undefined ? { splitCount } : {}),
+    });
+
     // 1. Physiological bounds
     if (rr < thresholds.minRrMs || rr > thresholds.maxRrMs) {
+      // At a slow pulse a missed beat exceeds the upper bound; it is still a missed beat.
+      if (
+        rr > thresholds.maxRrMs &&
+        !isBleGap &&
+        beatMultiple >= 2 &&
+        beatMultiple <= MAX_MISSED_BEAT_SPLIT
+      ) {
+        flags.push(missedBeatFlag(beatMultiple));
+        continue;
+      }
       flags.push({
         isArtifact: true,
         type: "out_of_bounds",
@@ -113,26 +229,15 @@ export function processEpochArtifacts(
       }
     }
 
-    // 3. Symmetric 4-neighbor median reference (i-2, i-1, i+1, i+2) so strong smooth RSA
-    // waves are preserved AND an isolated spike never contaminates its clean neighbors.
-    const neighbors: number[] = [];
-    for (const offset of [-2, -1, 1, 2]) {
-      const nb = rawRecords[i + offset];
-      if (nb && nb.rrMilliseconds >= thresholds.minRrMs && nb.rrMilliseconds <= thresholds.maxRrMs) {
-        neighbors.push(nb.rrMilliseconds);
-      }
-    }
-    const localRef = neighbors.length > 0 ? median(neighbors) : rr;
-
+    // 3. Deviation from the local median reference
     const relChangePct = localRef > 0 ? (Math.abs(rr - localRef) / localRef) * 100 : 0;
 
     if (rr > localRef * 1.75) {
-      flags.push({
-        isArtifact: true,
-        type: "missed_beat",
-        reason: `Možný chybějící tep (${rr.toFixed(0)} ms vs medián ${localRef.toFixed(0)} ms)`,
-        severity: "high",
-      });
+      flags.push(
+        missedBeatFlag(
+          beatMultiple >= 2 && beatMultiple <= MAX_MISSED_BEAT_SPLIT ? beatMultiple : undefined,
+        ),
+      );
       continue;
     }
 
@@ -146,7 +251,8 @@ export function processEpochArtifacts(
       continue;
     }
 
-    if (relChangePct > thresholds.maxSuddenChangePercent) {
+    const jumpLimit = jumpLimitFor(i);
+    if (relChangePct > jumpLimit) {
       // Check if next interval shows compensatory pause (ectopic candidate)
       const isEctopic =
         next !== null &&
@@ -158,8 +264,8 @@ export function processEpochArtifacts(
         type: isEctopic ? "ectopic_candidate" : "sudden_jump",
         reason: isEctopic
           ? `Podezření na extrasystolu (${relChangePct.toFixed(1)} % odchylka od lokálního mediánu)`
-          : `Náhlá změna RR o ${relChangePct.toFixed(1)} % (limit ${thresholds.maxSuddenChangePercent} %)`,
-        severity: relChangePct > thresholds.maxSuddenChangePercent * 1.6 ? "high" : "medium",
+          : `Náhlá změna RR o ${relChangePct.toFixed(1)} % (limit ${jumpLimit.toFixed(0)} %)`,
+        severity: relChangePct > jumpLimit * 1.6 ? "high" : "medium",
       });
       continue;
     }
@@ -173,13 +279,38 @@ export function processEpochArtifacts(
     const flag = flags[i]!;
 
     if (!flag.isArtifact) {
+      const { splitCount: _stale, ...cleanRec } = rec;
       processed.push({
-        ...rec,
+        ...cleanRec,
         cleanedRR: rec.rrMilliseconds,
         artifactFlag: false,
         artifactType: null,
         correctionType: rec.manualOverride === "cleared" ? "manual_cleared" : "none",
         correctionReason: flag.reason,
+      });
+      continue;
+    }
+
+    // A missed beat is rebuilt as equal beats that together keep the measured duration,
+    // instead of being replaced by one beat (which would shorten the time axis).
+    if (flag.splitCount !== undefined && rec.manualOverride !== "flagged") {
+      processed.push({
+        ...rec,
+        cleanedRR: rec.rrMilliseconds / flag.splitCount,
+        splitCount: flag.splitCount,
+        artifactFlag: true,
+        artifactType: flag.type,
+        correctionType: "split",
+        correctionReason: flag.reason,
+      });
+      artifactEvents.push({
+        id: `art-${epochId}-${rec.sequenceNumber}`,
+        epochId,
+        rrSequenceNumber: rec.sequenceNumber,
+        timestampMs: rec.timestampMs,
+        artifactType: flag.type ?? "missed_beat",
+        severity: flag.severity,
+        description: flag.reason ?? "Detekovaný artefakt",
       });
       continue;
     }
@@ -206,8 +337,9 @@ export function processEpochArtifacts(
         : null;
     const canInterpolate = cleanedRR !== null;
 
+    const { splitCount: _staleSplit, ...recWithoutSplit } = rec;
     processed.push({
-      ...rec,
+      ...recWithoutSplit,
       cleanedRR,
       artifactFlag: true,
       artifactType: flag.type,
@@ -237,7 +369,7 @@ export function processEpochArtifacts(
   const artifactPercentage = totalReceivedRR > 0 ? (suspectCount / totalReceivedRR) * 100 : 100;
 
   const usableDurationSeconds =
-    processed.reduce((sum, r) => sum + (r.cleanedRR ?? 0), 0) / 1000;
+    processed.reduce((sum, r) => sum + (r.cleanedRR ?? 0) * (r.splitCount ?? 1), 0) / 1000;
   const completenessPercent =
     plannedDurationSeconds > 0
       ? Math.min(100, (usableDurationSeconds / plannedDurationSeconds) * 100)

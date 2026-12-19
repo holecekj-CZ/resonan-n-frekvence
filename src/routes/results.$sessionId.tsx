@@ -25,6 +25,7 @@ import {
 import { getSessionById, saveSession } from "@/lib/storage/store";
 import { downloadSessionCsv, downloadSessionJson } from "@/lib/storage/export";
 import { evaluateSessionResonance } from "@/lib/analysis/resonance";
+import { ANALYSIS_VERSION } from "@/lib/domain/types";
 import type { SessionRecord } from "@/lib/domain/types";
 import {
   ResponsiveContainer,
@@ -72,7 +73,14 @@ function ResultsPage() {
   const [showRawOverlay, setShowRawOverlay] = useState(true);
 
   useEffect(() => {
-    const loaded = getSessionById(sessionId);
+    let loaded = getSessionById(sessionId);
+    // Results computed by an older method are recomputed from the untouched raw RR data.
+    if (loaded?.evaluation && loaded.evaluation.analysisVersion !== ANALYSIS_VERSION) {
+      const { updatedRR, artifactEvents, evaluation: nextEval } = evaluateSessionResonance(loaded);
+      loaded = { ...loaded, rrIntervals: updatedRR, artifactEvents, evaluation: nextEval };
+      saveSession(loaded);
+      toast.info("Výsledky byly přepočítány novější metodou vyhodnocení.");
+    }
     setSession(loaded);
     if (loaded?.evaluation?.candidateEpochId) {
       setSelectedEpochId(loaded.evaluation.candidateEpochId);
@@ -376,6 +384,8 @@ function ResultsPage() {
                 <TableHead className="text-right">Amp HR (BPM)</TableHead>
                 <TableHead className="text-right">LF power (ms²)</TableHead>
                 <TableHead className="text-right">Dom. LF (Hz)</TableHead>
+                <TableHead className="text-right">Koherence</TableHead>
+                <TableHead className="text-right">Fáze (°)</TableHead>
                 <TableHead className="text-right">SDNN (ms)</TableHead>
                 <TableHead className="text-right">RMSSD (ms)*</TableHead>
                 <TableHead className="text-right">Cykly</TableHead>
@@ -420,6 +430,14 @@ function ResultsPage() {
                       {r.spectral.dominantLfFrequencyHz.toFixed(3)}
                     </TableCell>
                     <TableCell className="text-right font-mono tabular-nums">
+                      {r.phase && r.phase.analyzedSeconds > 0 ? r.phase.coherence.toFixed(2) : "—"}
+                    </TableCell>
+                    <TableCell className="text-right font-mono tabular-nums">
+                      {r.phase && r.phase.analyzedSeconds > 0
+                        ? r.phase.phaseDegrees.toFixed(0)
+                        : "—"}
+                    </TableCell>
+                    <TableCell className="text-right font-mono tabular-nums">
                       {r.timeDomain.sdnn.toFixed(1)}
                     </TableCell>
                     <TableCell className="text-right font-mono tabular-nums">
@@ -462,6 +480,11 @@ function ResultsPage() {
             * RMSSD a LF/HF jsou uváděny výhradně jako doplňkové ukazatele; nejsou samostatnou mírou
             rezonanční odpovědi ani přímým ukazatelem sympatovagální rovnováhy při pomalém dýchání.
           </p>
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            Koherence = nejvyšší korelace průběhu paceru s tepovou frekvencí (0–1). Fáze = posun
+            tepové vlny vůči paceru; kladná hodnota znamená, že tep následuje za pacerem. Fáze je
+            vztažena k paceru, nikoli k měřenému dechu.
+          </p>
         </CardContent>
       </Card>
 
@@ -476,8 +499,9 @@ function ResultsPage() {
                 </CardTitle>
                 <CardDescription>
                   Adaptační fáze: {selectedEpoch.adaptationDurationSeconds} s (zvýrazněna) ·
-                  Analytická fáze: {selectedEpoch.analysisDurationSeconds} s · Metoda spektra: Welch
-                  FFT ({selectedEpochAnalysis.spectral.resamplingHz} Hz resampling, rozlišení{" "}
+                  Analytická fáze: {selectedEpoch.analysisDurationSeconds} s · Metoda spektra:
+                  celoúsekový periodogram s Hannovým oknem (
+                  {selectedEpochAnalysis.spectral.resamplingHz} Hz resampling, šířka hlavního laloku{" "}
                   {selectedEpochAnalysis.spectral.frequencyResolutionHz.toFixed(4)} Hz)
                 </CardDescription>
               </div>
@@ -664,7 +688,9 @@ function ResultsPage() {
                               {r.rrMilliseconds.toFixed(1)}
                             </TableCell>
                             <TableCell className="text-right font-mono text-xs">
-                              {r.cleanedRR !== null ? r.cleanedRR.toFixed(1) : "vyřazeno"}
+                              {r.cleanedRR !== null
+                                ? `${r.splitCount ? `${r.splitCount}× ` : ""}${r.cleanedRR.toFixed(1)}`
+                                : "vyřazeno"}
                             </TableCell>
                             <TableCell className="text-xs text-muted-foreground">
                               {r.correctionReason ?? "Bez výhrad"}

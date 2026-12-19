@@ -1,4 +1,12 @@
-export const SOFTWARE_VERSION = "1.0.0-web";
+export const SOFTWARE_VERSION = "1.1.0-web";
+
+/**
+ * Version of the evaluation method. Bump when the analysis math changes so stored
+ * evaluations can be recomputed from the immutable raw RR data.
+ * 2 = phase coherence, extrema-based peak-to-trough, full-length periodogram,
+ *     missed-beat splitting, adaptive jump threshold.
+ */
+export const ANALYSIS_VERSION = 2;
 
 export type ConnectionState =
   | "disconnected"
@@ -41,7 +49,14 @@ export type ArtifactType =
   | "ble_gap"
   | "manual";
 
-export type CorrectionType = "none" | "interpolated" | "excluded" | "manual_flagged" | "manual_cleared";
+export type CorrectionType =
+  | "none"
+  | "interpolated"
+  /** One over-long raw interval rebuilt as `splitCount` equal beats (missed beat). */
+  | "split"
+  | "excluded"
+  | "manual_flagged"
+  | "manual_cleared";
 
 export interface EpochConfig {
   id: string;
@@ -83,6 +98,11 @@ export interface RRIntervalRecord {
   rrMilliseconds: number;
   /** Cleaned NN interval in milliseconds (null if excluded) */
   cleanedRR: number | null;
+  /**
+   * Set only for a rebuilt missed beat: the raw interval stands for this many consecutive
+   * beats, each `cleanedRR` long, so the time axis and the beat count are both preserved.
+   */
+  splitCount?: number;
   packetBatchId: number;
   artifactFlag: boolean;
   artifactType: ArtifactType | null;
@@ -153,6 +173,11 @@ export interface ArtifactThresholds {
   maxRrMs: number;
   maxSuddenChangePercent: number;
   bleGapMultiplier: number;
+  /**
+   * Upper limit the sudden-change threshold may rise to where the local RR swing is large
+   * and the beat fits the shape of a smooth wave. Missing on recordings from older versions.
+   */
+  adaptiveJumpMaxPercent?: number;
 }
 
 export interface ScoringWeights {
@@ -160,6 +185,10 @@ export interface ScoringWeights {
   lfPower: number;
   dominantLfPeak: number;
   spectralProminence: number;
+  /** Peak pacer-to-HR cross-correlation. Missing on recordings from older versions. */
+  phaseCoherence?: number;
+  /** Closeness of the pacer-to-HR phase to 0 degrees, gated by coherence. */
+  phaseSynchrony?: number;
   oscillationRegularity: number;
   cycleStability: number;
   signalQuality: number;
@@ -204,6 +233,11 @@ export interface CycleOscillationDetail {
   amplitudeHR: number;
   sampleCount: number;
   valid: boolean;
+  /** Extrema-based detection: times relative to the first analysed beat. */
+  peakTimeSec?: number;
+  troughTimeSec?: number;
+  /** Peak-to-peak duration of this cycle. */
+  periodSeconds?: number;
 }
 
 export interface OscillationMetrics {
@@ -215,6 +249,20 @@ export interface OscillationMetrics {
   totalCycleCount: number;
   regularityScore: number; // 0-100
   cycles: CycleOscillationDetail[];
+  /** "extrema" = cycles found from real HR peaks and troughs; missing = older fixed windows. */
+  method?: "extrema";
+}
+
+export interface PhaseCoherenceMetrics {
+  /** Peak normalized cross-correlation between pacer level and heart rate, 0..1. */
+  coherence: number;
+  /** Lag at the peak; positive = heart rate follows the pacer. */
+  lagSeconds: number;
+  /** The same lag as a share of the breathing cycle, -180..180 degrees. */
+  phaseDegrees: number;
+  /** Seconds of signal the correlation used (pauses left out). */
+  analyzedSeconds: number;
+  limitations: string[];
 }
 
 export interface SpectralPoint {
@@ -238,6 +286,9 @@ export interface SpectralMetrics {
   frequencyStabilityScore: number; // 0-100
   psd: SpectralPoint[];
   limitations: string[];
+  windowType?: "hann";
+  segmentCount?: number;
+  segmentLengthSeconds?: number;
 }
 
 export interface EpochAnalysisResult {
@@ -248,6 +299,8 @@ export interface EpochAnalysisResult {
   timeDomain: TimeDomainMetrics;
   oscillation: OscillationMetrics;
   spectral: SpectralMetrics;
+  /** Null when the pacer timeline could not be rebuilt; missing on older evaluations. */
+  phase?: PhaseCoherenceMetrics | null;
   compositeScore: number; // 0-100
   normalizedCriteria: Record<string, number>;
 }
@@ -265,6 +318,8 @@ export interface ResonanceEvaluation {
   weightsUsed: ScoringWeights;
   unequalEpochLengthsDetected: boolean;
   edgeOfRangeWarning: "lower" | "upper" | null;
+  /** Missing on evaluations stored before versioning was added. */
+  analysisVersion?: number;
 }
 
 export interface SessionRecord {
@@ -295,17 +350,20 @@ export const DEFAULT_ARTIFACT_THRESHOLDS: ArtifactThresholds = {
   maxRrMs: 2000,
   maxSuddenChangePercent: 20,
   bleGapMultiplier: 1.85,
+  adaptiveJumpMaxPercent: 30,
 };
 
-export const DEFAULT_SCORING_WEIGHTS: ScoringWeights = {
-  peakToTroughHr: 0.25,
-  lfPower: 0.18,
-  dominantLfPeak: 0.12,
-  spectralProminence: 0.12,
-  oscillationRegularity: 0.11,
-  cycleStability: 0.08,
-  signalQuality: 0.08,
-  validCycleAdequacy: 0.06,
+export const DEFAULT_SCORING_WEIGHTS: Required<ScoringWeights> = {
+  peakToTroughHr: 0.22,
+  lfPower: 0.15,
+  dominantLfPeak: 0.1,
+  spectralProminence: 0.1,
+  phaseCoherence: 0.12,
+  phaseSynchrony: 0.05,
+  oscillationRegularity: 0.09,
+  cycleStability: 0.06,
+  signalQuality: 0.06,
+  validCycleAdequacy: 0.05,
 };
 
 export const DEFAULT_ANALYSIS_CONFIG: AnalysisConfig = {
