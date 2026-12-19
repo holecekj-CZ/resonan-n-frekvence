@@ -131,9 +131,10 @@ export function FloatingTabBar({
                   accessibilityLabel={options.tabBarAccessibilityLabel ?? label}
                   onPress={onPress}
                   style={{
-                    minWidth: 76,
+                    // Five tabs must fit a 390 pt screen.
+                    minWidth: routes.length > 4 ? 62 : 76,
                     minHeight: 44,
-                    paddingHorizontal: 14,
+                    paddingHorizontal: routes.length > 4 ? 4 : 14,
                     borderRadius: (BAR_HEIGHT - 8) / 2,
                     alignItems: "center",
                     justifyContent: "center",

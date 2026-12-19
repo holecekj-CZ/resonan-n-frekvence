@@ -41,3 +41,9 @@ use the editor.
 - Bump `ANALYSIS_VERSION` in `src/lib/domain/types.ts` whenever the evaluation math changes; the results page recomputes stored evaluations with an older version from the raw RR data, which is never modified.
 - Every metric reads beats through `expandCleanBeats` (`src/lib/signal/series.ts`), never `cleanedRR` directly, so rebuilt missed beats (`splitCount`) keep the time axis intact everywhere.
 - Fields added to `AnalysisConfig` after release stay optional and get defaults in `evaluateSessionResonance`, because saved recordings carry the config snapshot they were made with.
+
+## Android app (`expo/`)
+- The phone app is standalone: it keeps its own measurements on the phone and shares no data with the web app, by the owner's choice; do not add a shared backend unless asked.
+- `expo/lib/domain`, `expo/lib/signal`, `expo/lib/analysis` and `expo/lib/device/bleParser.ts` are copies of the same files under `src/lib`; change the evaluation math in both places and run both test suites (`bunx vitest run`, `bun test` in `expo/`), so web and phone give the same result.
+- On the phone each measurement is one file (`expo/lib/storage/files.ts`) with a small index in AsyncStorage, because Android caps key-value storage far below the size of raw RR recordings.
+- Bluetooth goes through the `BleAdapter` in `expo/lib/device/ble*.ts` (native library on the phone, Web Bluetooth in Quick view); screens never import the Bluetooth library directly, so a build without it shows a reason instead of crashing.

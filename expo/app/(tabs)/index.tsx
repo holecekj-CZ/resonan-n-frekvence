@@ -45,7 +45,7 @@ export default function DeviceScreen() {
       <View className="mt-inset">
         <Strip
           values={trace}
-          emptyText="Po připojení hrudního pásu se tu rozběhne záznam intervalů mezi stahy srdce."
+          emptyText={streaming ? "Čekám na první stahy…" : "Po připojení hrudního pásu se tu rozběhne záznam intervalů mezi stahy srdce."}
           accessibilityLabel={
             trace.length >= 2 ? `Živý záznam posledních ${trace.length} RR intervalů` : "Záznam RR intervalů, zatím bez dat"
           }

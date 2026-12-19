@@ -7,3 +7,5 @@
 - [x] Celoúsekové spektrum s jemnější lokalizací vrcholu.
 - [x] Chybějící tep rozdělen na skutečný počet stahů.
 - [x] Adaptivní práh náhlé změny RR při silné RSA.
+- [x] Samostatná Android aplikace (měření, pacery, vyhodnocení, historie, protokoly, nápověda).
+- [ ] Ověřit připojení skutečného hrudního pásu v nainstalované Android aplikaci (čeká na instalaci do telefonu uživatelem).
