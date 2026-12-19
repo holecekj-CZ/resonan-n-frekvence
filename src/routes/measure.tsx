@@ -25,7 +25,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { formatConnectionStateCs, useDevice, type LiveRRSample } from "@/lib/device/DeviceContext";
-import { playPhaseCue, type CuePreferences } from "@/lib/device/audioCues";
+import { playPhaseCue, primeVoice, type CuePreferences } from "@/lib/device/audioCues";
+import { UnfinishedSessionBanner } from "@/components/UnfinishedSessionBanner";
 import {
   DEFAULT_ANALYSIS_CONFIG,
   SOFTWARE_VERSION,
@@ -83,7 +84,7 @@ export const Route = createFileRoute("/measure")({
       {
         name: "description",
         content:
-          "Předtestová kontrola, přesný dechový pacer s monotónním časováním a průběžný záznam RR intervalů z Polar H10.",
+          "Předtestová kontrola, přesný dechový pacer s monotónním časováním a průběžný záznam RR intervalů z hrudního pásu.",
       },
       { property: "og:title", content: "Měření a dechový pacer | Rezonance HRV" },
       {
@@ -455,13 +456,27 @@ function MeasurePage() {
     return () => window.clearInterval(timer);
   }, [finalizeSession, mode]);
 
+  const handleVoiceToggle = (enabled: boolean) => {
+    setCues((c) => ({ ...c, voiceEnabled: enabled }));
+    if (!enabled) return;
+    // Speak right inside the tap: confirms to the user that voice works and unlocks later cues.
+    const status = primeVoice("Hlasové pokyny zapnuty");
+    if (status === "unsupported") {
+      toast.error("Tento prohlížeč neumí hlasové pokyny. Použijte zvukový signál.");
+    } else if (status === "no_czech_voice") {
+      toast.warning(
+        "V zařízení není nainstalovaný český hlas, pokyny může číst hlas v jiném jazyce. Český hlas přidáte v nastavení převodu textu na řeč.",
+      );
+    }
+  };
+
   const handleStartTest = () => {
     if (!activeProtocol || activeProtocol.epochs.length === 0) {
       toast.error("Vyberte platný testovací protokol.");
       return;
     }
     if (connectionState !== "streaming") {
-      toast.error("Nejprve připojte Polar H10.");
+      toast.error("Nejprve připojte HR senzor.");
       return;
     }
 
@@ -517,6 +532,9 @@ function MeasurePage() {
       analysisConfig: structuredClone(DEFAULT_ANALYSIS_CONFIG),
       evaluation: null,
     };
+
+    // Start is a tap, so the browser lets later spoken cues play.
+    if (cues.voiceEnabled) primeVoice("Začínáme");
 
     rrSeqRef.current = 0;
     epochIdxRef.current = 0;
@@ -604,10 +622,12 @@ function MeasurePage() {
         <div className="border-b border-border pb-4">
           <h1 className="text-2xl font-semibold tracking-tight">Předtestová kontrola</h1>
           <p className="text-sm text-muted-foreground">
-            Ověřte připojení Polar H10, kvalitu RR streamu, zvolený protokol a bezpečnostní pokyny
+            Ověřte připojení HR senzoru, kvalitu RR streamu, zvolený protokol a bezpečnostní pokyny
             před zahájením měření.
           </p>
         </div>
+
+        <UnfinishedSessionBanner />
 
         <div className="grid gap-4 md:grid-cols-2">
           <Card>
@@ -637,7 +657,7 @@ function MeasurePage() {
               {!streamReady && (
                 <div className="flex flex-wrap gap-2 pt-2">
                   <Button asChild size="sm">
-                    <Link to="/device">Připojit Polar H10</Link>
+                    <Link to="/device">Připojit HR senzor</Link>
                   </Button>
                 </div>
               )}
@@ -702,7 +722,7 @@ function MeasurePage() {
                 <label className="flex items-center gap-1.5">
                   <Switch
                     checked={cues.voiceEnabled}
-                    onCheckedChange={(v) => setCues((c) => ({ ...c, voiceEnabled: v }))}
+                    onCheckedChange={handleVoiceToggle}
                   />
                   <span>Hlas</span>
                 </label>

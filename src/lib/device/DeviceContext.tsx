@@ -62,7 +62,7 @@ interface DeviceContextValue {
   streamQualityPercent: number;
   lastError: string | null;
   connectionLog: DeviceConnectionEvent[];
-  connectPolarH10: () => Promise<void>;
+  connectHrSensor: () => Promise<void>;
   disconnect: () => void;
   subscribeRR: (listener: RRSampleListener) => () => void;
   subscribeConnectionEvents: (listener: ConnectionEventListener) => () => void;
@@ -152,7 +152,7 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
       if (!device.gatt) throw new Error("Zařízení nepodporuje GATT.");
       const server = await device.gatt.connect();
       setConnectionState("connected");
-      pushConnectionEvent("connected", `Připojeno k ${device.name ?? "Polar H10"}.`);
+      pushConnectionEvent("connected", `Připojeno k ${device.name ?? "HR senzor"}.`);
 
       const service = await server.getPrimaryService(HEART_RATE_SERVICE_UUID);
       const characteristic = await service.getCharacteristic(HEART_RATE_MEASUREMENT_CHAR_UUID);
@@ -213,7 +213,7 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
     [emitSample, pushConnectionEvent],
   );
 
-  const connectPolarH10 = useCallback(async () => {
+  const connectHrSensor = useCallback(async () => {
     manualDisconnectRef.current = false;
     setLastError(null);
 
@@ -244,14 +244,14 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
       bleDeviceRef.current = device;
       setDeviceSource("polar_h10");
       setDeviceId(device.id);
-      setDeviceName(device.name ?? "Polar H10");
+      setDeviceName(device.name ?? "HR senzor");
       setConnectionState("connecting");
       lastReconstructedTsRef.current = null;
 
       device.addEventListener("gattserverdisconnected", () => {
         if (manualDisconnectRef.current) return;
         setConnectionState("interrupted");
-        pushConnectionEvent("disconnected", "Výpadek BLE spojení s Polar H10. Zahajuji obnovu...");
+        pushConnectionEvent("disconnected", "Výpadek BLE spojení s HR senzorem. Zahajuji obnovu...");
 
         // Automatic reconnect loop (up to 4 attempts)
         void (async () => {
@@ -261,21 +261,21 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
             try {
               pushConnectionEvent("reconnecting", `Pokus o opětovné připojení (${attempt}/4)...`);
               await attachBleNotifications(device);
-              pushConnectionEvent("reconnected", "Spojení s Polar H10 úspěšně obnoveno.");
+              pushConnectionEvent("reconnected", "Spojení s HR senzorem úspěšně obnoveno.");
               return;
             } catch {
               // continue retrying
             }
           }
           setConnectionState("error");
-          setLastError("Nepodařilo se automaticky obnovit spojení s Polar H10.");
+          setLastError("Nepodařilo se automaticky obnovit spojení s HR senzorem.");
           pushConnectionEvent("error", "Automatické obnovení spojení selhalo.");
         })();
       });
 
       await attachBleNotifications(device);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Připojení k Polar H10 se nezdařilo.";
+      const msg = err instanceof Error ? err.message : "Připojení k HR senzoru se nezdařilo.";
       if (msg.toLowerCase().includes("cancel")) {
         setConnectionState("disconnected");
         return;
@@ -328,7 +328,7 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
       streamQualityPercent,
       lastError,
       connectionLog,
-      connectPolarH10,
+      connectHrSensor,
       disconnect,
       subscribeRR,
       subscribeConnectionEvents,
@@ -336,7 +336,7 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
     [
       connectionLog,
       connectionState,
-      connectPolarH10,
+      connectHrSensor,
       currentHrBpm,
       deviceId,
       deviceName,

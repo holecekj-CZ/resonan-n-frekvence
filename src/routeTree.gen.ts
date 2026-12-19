@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as DeviceRouteImport } from './routes/device'
+import { Route as HelpRouteImport } from './routes/help'
 import { Route as HistoryRouteImport } from './routes/history'
 import { Route as MeasureRouteImport } from './routes/measure'
 import { Route as ProtocolsRouteImport } from './routes/protocols'
@@ -24,6 +25,11 @@ const IndexRoute = IndexRouteImport.update({
 const DeviceRoute = DeviceRouteImport.update({
   id: '/device',
   path: '/device',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HelpRoute = HelpRouteImport.update({
+  id: '/help',
+  path: '/help',
   getParentRoute: () => rootRouteImport,
 } as any)
 const HistoryRoute = HistoryRouteImport.update({
@@ -50,6 +56,7 @@ const ResultsSessionIdRoute = ResultsSessionIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/device': typeof DeviceRoute
+  '/help': typeof HelpRoute
   '/history': typeof HistoryRoute
   '/measure': typeof MeasureRoute
   '/protocols': typeof ProtocolsRoute
@@ -58,6 +65,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/device': typeof DeviceRoute
+  '/help': typeof HelpRoute
   '/history': typeof HistoryRoute
   '/measure': typeof MeasureRoute
   '/protocols': typeof ProtocolsRoute
@@ -67,6 +75,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/device': typeof DeviceRoute
+  '/help': typeof HelpRoute
   '/history': typeof HistoryRoute
   '/measure': typeof MeasureRoute
   '/protocols': typeof ProtocolsRoute
@@ -77,6 +86,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/device'
+    | '/help'
     | '/history'
     | '/measure'
     | '/protocols'
@@ -85,6 +95,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/device'
+    | '/help'
     | '/history'
     | '/measure'
     | '/protocols'
@@ -93,6 +104,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/device'
+    | '/help'
     | '/history'
     | '/measure'
     | '/protocols'
@@ -102,6 +114,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   DeviceRoute: typeof DeviceRoute
+  HelpRoute: typeof HelpRoute
   HistoryRoute: typeof HistoryRoute
   MeasureRoute: typeof MeasureRoute
   ProtocolsRoute: typeof ProtocolsRoute
@@ -122,6 +135,13 @@ declare module '@tanstack/react-router' {
       path: '/device'
       fullPath: '/device'
       preLoaderRoute: typeof DeviceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/help': {
+      id: '/help'
+      path: '/help'
+      fullPath: '/help'
+      preLoaderRoute: typeof HelpRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/history': {
@@ -158,6 +178,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   DeviceRoute: DeviceRoute,
+  HelpRoute: HelpRoute,
   HistoryRoute: HistoryRoute,
   MeasureRoute: MeasureRoute,
   ProtocolsRoute: ProtocolsRoute,

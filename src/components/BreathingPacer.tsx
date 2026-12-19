@@ -31,6 +31,8 @@ export function BreathingPacer({ type, plan, phase, progress, level, remaining }
   level: number;
   remaining: number;
 }) {
+  // Whole seconds only: tenths change too fast and distract from breathing.
+  const secondsLeft = Math.max(1, Math.ceil(remaining));
   const color = phase === "inhale" || phase === "hold_after_inhale" ? "var(--signal-inhale)" : "var(--signal-exhale)";
   if (type === "curve") {
     const curve = buildPacerCurve(plan);
@@ -46,7 +48,7 @@ export function BreathingPacer({ type, plan, phase, progress, level, remaining }
           {point && <g data-testid="pacer-dot"><circle cx={point.x} cy={point.y} r="14" fill={color} opacity="0.18" /><circle cx={point.x} cy={point.y} r="7" fill={color} stroke="var(--background)" strokeWidth="2" /></g>}
         </svg>
         <div className="text-xs text-muted-foreground">Maximum výdechu</div>
-        <div className="text-center font-mono text-2xl font-semibold tabular-nums">{remaining.toFixed(1)} s</div>
+        <div className="text-center font-mono text-2xl font-semibold tabular-nums">{secondsLeft} s</div>
       </div>
     );
   }
@@ -56,7 +58,7 @@ export function BreathingPacer({ type, plan, phase, progress, level, remaining }
       <div className="absolute h-56 w-56 rounded-full border-[3px]" style={{ borderColor: "var(--signal-inhale)", boxShadow: "0 0 0 5px color-mix(in oklab, var(--signal-inhale) 10%, transparent)" }} data-testid="inhale-guide" />
       <div className="absolute rounded-full transition-[width,height] duration-75 ease-linear" style={{ width: diameter, height: diameter, backgroundColor: `color-mix(in oklab, ${color} 20%, transparent)`, border: `2px solid ${color}` }} />
       <div className="pointer-events-none absolute h-[88px] w-[88px] rounded-full border-2 border-dashed" style={{ borderColor: "var(--signal-exhale)" }} data-testid="exhale-guide" />
-      <span className="relative font-mono text-2xl font-semibold tabular-nums text-foreground">{remaining.toFixed(1)} s</span>
+      <span className="relative font-mono text-2xl font-semibold tabular-nums text-foreground">{secondsLeft} s</span>
     </div>
   );
 }

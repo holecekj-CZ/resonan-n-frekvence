@@ -88,7 +88,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       {
         name: "description",
         content:
-          "Měřicí a analytický systém pro stanovení kandidátní individuální rezonanční frekvence dýchání z RR intervalů Polar H10.",
+          "Měřicí a analytický systém pro stanovení kandidátní individuální rezonanční frekvence dýchání z RR intervalů hrudního pásu.",
       },
       { name: "author", content: "Rezonance HRV" },
       { property: "og:title", content: "Rezonance HRV" },

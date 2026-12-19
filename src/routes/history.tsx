@@ -18,6 +18,7 @@ import {
   Legend,
 } from "recharts";
 import { toast } from "sonner";
+import { UnfinishedSessionBanner } from "@/components/UnfinishedSessionBanner";
 
 export const Route = createFileRoute("/history")({
   head: () => ({
@@ -79,6 +80,8 @@ function HistoryPage() {
           surová data lze exportovat do CSV i JSON.
         </p>
       </div>
+
+      <UnfinishedSessionBanner onSaved={() => setSessions(loadSessions())} />
 
       {trendData.length >= 2 && (
         <Card>

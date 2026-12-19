@@ -1,14 +1,14 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { Activity, Bluetooth, History, LayoutDashboard, SlidersHorizontal } from "lucide-react";
+import { Activity, Bluetooth, CircleHelp, History, SlidersHorizontal } from "lucide-react";
 import type { ReactNode } from "react";
 import { formatConnectionStateCs, useDevice } from "@/lib/device/DeviceContext";
 
 const NAV_ITEMS = [
-  { to: "/", label: "Přehled", icon: LayoutDashboard },
   { to: "/device", label: "Zařízení", icon: Bluetooth },
-  { to: "/protocols", label: "Protokoly", icon: SlidersHorizontal },
   { to: "/measure", label: "Měření", icon: Activity },
   { to: "/history", label: "Historie", icon: History },
+  { to: "/protocols", label: "Protokoly", icon: SlidersHorizontal },
+  { to: "/help", label: "Nápověda", icon: CircleHelp },
 ] as const;
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -29,14 +29,14 @@ export function AppShell({ children }: { children: ReactNode }) {
       <header className="sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-6">
-            <Link to="/" className="flex items-center gap-2 font-semibold tracking-tight text-foreground">
+            <Link to="/device" className="flex items-center gap-2 font-semibold tracking-tight text-foreground">
               <Activity className="h-5 w-5 text-primary" />
               <span>Rezonance HRV</span>
             </Link>
 
             <nav className="hidden md:flex items-center gap-1">
               {NAV_ITEMS.map(({ to, label, icon: Icon }) => {
-                const active = to === "/" ? pathname === "/" : pathname.startsWith(to);
+                const active = pathname.startsWith(to);
                 return (
                   <Link
                     key={to}
@@ -78,7 +78,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           className="fixed inset-x-0 bottom-0 z-40 flex md:hidden items-center justify-around border-t border-border px-1 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] bg-card"
         >
           {NAV_ITEMS.map(({ to, label, icon: Icon }) => {
-            const active = to === "/" ? pathname === "/" : pathname.startsWith(to);
+            const active = pathname.startsWith(to);
             return (
               <Link
                 key={to}

@@ -21,12 +21,12 @@ export const Route = createFileRoute("/device")({
       {
         name: "description",
         content:
-          "Připojení hrudního pásu Polar H10 přes Web Bluetooth (Heart Rate Service 0x180D) a živý RR stream.",
+          "Připojení hrudního pásu s měřením RR intervalů přes Web Bluetooth (Heart Rate Service 0x180D) a živý RR stream.",
       },
       { property: "og:title", content: "Připojení zařízení | Rezonance HRV" },
       {
         property: "og:description",
-        content: "Připojení Polar H10, živý RR stream a diagnostika kvality signálu.",
+        content: "Připojení HR senzoru, živý RR stream a diagnostika kvality signálu.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -45,7 +45,7 @@ function DevicePage() {
     streamQualityPercent,
     lastError,
     connectionLog,
-    connectPolarH10,
+    connectHrSensor,
     disconnect,
   } = useDevice();
 
@@ -61,7 +61,7 @@ function DevicePage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Připojení zařízení a RR stream</h1>
           <p className="text-sm text-muted-foreground">
-            Přímý příjem RR intervalů z Polar H10 (BLE GATT 0x180D / 0x2A37, převod 1/1024 s).
+            Přímý příjem RR intervalů z hrudního pásu (BLE GATT 0x180D / 0x2A37, převod 1/1024 s).
           </p>
         </div>
         {connectionState === "streaming" && (
@@ -82,21 +82,21 @@ function DevicePage() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
             <Bluetooth className="h-4 w-4 text-primary" />
-            Polar H10 (Web Bluetooth BLE)
+            HR senzor (Web Bluetooth BLE)
           </CardTitle>
           <CardDescription>
-            Standardní BLE Heart Rate Service. Zpracovává více RR intervalů v jednom paketu a
+            Lze použít jakýkoli hrudní pás, který přes standardní BLE Heart Rate Service posílá RR intervaly (např. Polar, Garmin, Wahoo, Suunto). Zpracovává více RR intervalů v jednom paketu a
             rekonstruuje monotónní časovou osu.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
             <Button
-              onClick={() => void connectPolarH10()}
+              onClick={() => void connectHrSensor()}
               disabled={connectionState === "scanning" || connectionState === "connecting"}
             >
               <Radio className="h-4 w-4" />
-              Vyhledat a připojit Polar H10
+              Vyhledat a připojit HR senzor
             </Button>
             {connectionState !== "disconnected" && (
               <Button variant="outline" onClick={disconnect}>
@@ -151,7 +151,7 @@ function DevicePage() {
         <CardContent>
           {chartData.length < 2 ? (
             <div className="h-52 flex items-center justify-center text-sm text-muted-foreground border border-dashed border-border rounded-md">
-              Připojte Polar H10 pro zobrazení živých RR intervalů (ms).
+              Připojte HR senzor pro zobrazení živých RR intervalů (ms).
             </div>
           ) : (
             <div className="h-56 w-full">
