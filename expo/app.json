@@ -1,0 +1,33 @@
+{
+  "expo": {
+    "name": "Resonanční frekvence",
+    "slug": "p072027f3bedc4fada5e666bb7dd094f8",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "scheme": "p072027f3bedc4fada5e666bb7dd094f8",
+    "platforms": ["ios", "android", "web"],
+    "ios": {
+      "supportsTablet": false,
+      "requireFullScreen": true,
+      "bundleIdentifier": "app.resonancnifrekvence.hs8ms3"
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
+    "plugins": [
+      "./plugins/lovable-android-min-sdk",
+      "expo-router",
+      "expo-asset",
+      "expo-status-bar",
+      "expo-web-browser",
+      "expo-image",
+      "expo-font"
+    ],
+    "android": {
+      "package": "app.resonancnifrekvence.hs8ms3"
+    }
+  }
+}
