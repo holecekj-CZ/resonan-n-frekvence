@@ -5,7 +5,7 @@ import Constants from "expo-constants";
 import { Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { colorScheme } from "nativewind";
-import { useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { Platform } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
@@ -19,6 +19,9 @@ import { ExpandHost } from "../components/ui/ExpandCard";
 import { ReduceMotionSync, useEntranceReady } from "../lib/motion";
 import { navigationThemes, useAppColorScheme } from "../lib/theme";
 import { ToastHost } from "../components/ui/Toast";
+import { DeviceProvider } from "../lib/device/DeviceContext";
+import { hydrateStore, useStore } from "../lib/storage/store";
+import { useThemeColors } from "../lib/theme";
 
 // Only Quick view has a document; the phone's type check has no DOM types.
 declare const document: {
@@ -57,6 +60,12 @@ export const unstable_settings = {
 export default function RootLayout() {
   const scheme = useAppColorScheme();
   const entranceReady = useEntranceReady();
+  const colors = useThemeColors();
+  const { hydrated } = useStore();
+
+  useEffect(() => {
+    void hydrateStore();
+  }, []);
 
   useLayoutEffect(() => {
     // Native applies app.json's userInterfaceStyle itself; on web nothing reads it, so seed NativeWind's store.
@@ -71,7 +80,15 @@ export default function RootLayout() {
   }, [scheme]);
 
   // A few milliseconds on Android and web, while storage answers which screens have had their entrance.
-  if (!entranceReady) return null;
+  if (!entranceReady || !hydrated) return null;
+
+  const pushedHeader = {
+    headerShown: true,
+    headerShadowVisible: false,
+    headerBackTitle: "Zpět",
+    headerStyle: Platform.OS === "web" ? { backgroundColor: colors.background } : undefined,
+    contentStyle: { backgroundColor: colors.background },
+  } as const;
 
   return (
     // Native gesture components need this root, and Expo Router does not provide it.
@@ -86,12 +103,20 @@ export default function RootLayout() {
                 <OSBridge />
                 <StatusBar style="auto" />
                 <ExpandHost>
-                  <Stack
-                    screenOptions={{
-                      headerShown: false,
-                      ...platformStackOptions,
-                    }}
-                  />
+                  <DeviceProvider>
+                    <Stack
+                      screenOptions={{
+                        headerShown: false,
+                        ...platformStackOptions,
+                      }}
+                    >
+                      <Stack.Screen name="(tabs)" />
+                      {/* A running test is left only through its own Stop button, so no swipe back. */}
+                      <Stack.Screen name="run" options={{ gestureEnabled: false }} />
+                      <Stack.Screen name="results/[id]" options={{ ...pushedHeader, title: "Výsledek" }} />
+                      <Stack.Screen name="protocol/[id]" options={{ ...pushedHeader, title: "Protokol" }} />
+                    </Stack>
+                  </DeviceProvider>
                 </ExpandHost>
                 <ToastHost />
               </ThemeProvider>

@@ -11,39 +11,46 @@ export const space = { inline: 4, stack: 8, item: 12, inset: 16, margin: 20, gro
 export const hairline = StyleSheet.hairlineWidth;
 
 // Hex mirror of the RGB channels in global.css — change a token in both places.
+// Idea: a chart recorder for your breath — paper, grid, one steady trace. Motion verb: trace.
 export const palette = {
   light: {
-    background: "#f2f2f7",
-    foreground: "#000000",
-    card: "#ffffff",
-    cardForeground: "#000000",
-    primary: "#0040dd",
+    background: "#ffffff",
+    foreground: "#101915",
+    card: "#f2f5f3",
+    cardForeground: "#101915",
+    primary: "#0e7a58",
     primaryForeground: "#ffffff",
-    secondary: "#e5e5ea",
-    secondaryForeground: "#000000",
-    muted: "#e5e5ea",
-    mutedForeground: "#5c5c61",
-    destructive: "#d70015",
+    secondary: "#e9eeeb",
+    secondaryForeground: "#101915",
+    muted: "#e9eeeb",
+    mutedForeground: "#55615b",
+    destructive: "#c62828",
     destructiveForeground: "#ffffff",
-    border: "#e7e7e8",
-    input: "#e5e5ea",
+    border: "#e1e6e3",
+    input: "#eef2ef",
   },
   dark: {
-    background: "#000000",
-    foreground: "#ffffff",
-    card: "#1c1c1e",
-    cardForeground: "#ffffff",
-    primary: "#409cff",
-    primaryForeground: "#000000",
-    secondary: "#2c2c2e",
-    secondaryForeground: "#ffffff",
-    muted: "#2c2c2e",
-    mutedForeground: "#98989d",
-    destructive: "#ff453a",
-    destructiveForeground: "#000000",
-    border: "#38383a",
-    input: "#2c2c2e",
+    background: "#0b120f",
+    foreground: "#f1f5f3",
+    card: "#151e1a",
+    cardForeground: "#f1f5f3",
+    primary: "#4cc79b",
+    primaryForeground: "#06281c",
+    secondary: "#1f2a25",
+    secondaryForeground: "#f1f5f3",
+    muted: "#1f2a25",
+    mutedForeground: "#9daaa3",
+    destructive: "#ff6b5e",
+    destructiveForeground: "#1a0503",
+    border: "#26322c",
+    input: "#1f2a25",
   },
+} as const;
+
+// Signal tones of the strip: inhale is the grid green (primary), exhale the pen-ink blue at the same lightness.
+export const signalPalette = {
+  light: { inhale: "#0e7a58", exhale: "#3f5fa8", grid: "#cfe6db", gridStrong: "#a9d3c0", paper: "#f6faf8", warn: "#8a5200" },
+  dark: { inhale: "#4cc79b", exhale: "#8fa8e8", grid: "#18342a", gridStrong: "#24503f", paper: "#0f1814", warn: "#f0b354" },
 } as const;
 
 export type ColorScheme = keyof typeof palette;
@@ -56,6 +63,10 @@ export function useAppColorScheme(): ColorScheme {
 
 export function useThemeColors(): ThemeColors {
   return palette[useAppColorScheme()];
+}
+
+export function useSignalColors() {
+  return signalPalette[useAppColorScheme()];
 }
 
 /**
